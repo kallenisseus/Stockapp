@@ -1,0 +1,85 @@
+{# StockP\stockapp\templates\global\navigation.html #}
+
+
+{# ======================= #}
+{# MAIN NAVIGATION BAR #}
+{# ======================= #}
+<nav class="navbar navbar-expand-lg navbar-dark navbar-custom mb-4">
+
+  <div class="container-fluid">
+    
+    {# --- Brand Logo --- #}
+    {# Always links back to homepage #}
+    <a class="navbar-brand fw-bold" href="{% url 'home' %}">StockApp</a>
+    
+    {# --- Collapsible Menu --- #}
+    <div class="collapse navbar-collapse justify-content-center" id="navbarNav">
+      
+      {# ======================= #}
+      {# STOCK INDEX TICKER #}
+      {# ======================= #}
+      <ul class="navbar-nav mx-auto mb-2 mb-lg-0">
+        {% for index in indexes %}
+          <li class="nav-item">
+            <a class="nav-link d-flex align-items-center justify-content-center" href="#">
+              <span>{{ index.name }}</span>
+              <span class="ms-2 fw-bold {% if index.change >= 0 %}text-success{% else %}text-danger{% endif %}">
+                {% if index.change >= 0 %}+{% endif %}{{ index.change }}%
+              </span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+
+
+      {# ======================= #}
+      {# RIGHT-SIDE MENU ITEMS #}
+      {# ======================= #}
+      <ul class="navbar-nav ms-auto">
+        
+        {# --- Search Link --- #}
+        {# Constant regardless of login state #}
+        <li class="nav-item">
+          <a class="nav-link" href="{% url 'search_view' %}">Discover</a>
+        </li>
+        
+        {% if user.is_authenticated %}
+          {# ======================= #}
+          {# LOGGED-IN USER MENU #}
+          {# ======================= #}
+          
+          {# --- Profile Link --- #}
+          {# Shows username + profile icon #}
+          <li class="nav-item">
+            <a class="nav-link" href="{% url 'users:profile' %}">
+              <span class="me-2">{{ user.username }}</span>
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor"
+                class="bi bi-person-circle" viewBox="0 0 16 16">
+                <path d="M13.468 12.37C12.758 11.226 11.383 10.5 8 10.5c-3.383 0-4.758.726-5.468 1.87A6.987 6.987 0 0 0 8 15a6.987 6.987 0 0 0 5.468-2.63z"/>
+                <path fill-rule="evenodd" d="M8 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 1a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/>
+              </svg>
+            </a>
+          </li>
+          
+          {# --- Logout Link --- #}
+          <li class="nav-item">
+            <a class="nav-link" href="{% url 'profile' %}">Profile</a>
+          </li>
+          
+        {% else %}
+          {# ======================= #}
+          {# GUEST USER MENU #}
+          {# ======================= #}
+          
+          {# --- Alternative Login Link --- #}
+          {# Regular link as fallback #}
+          <li class="nav-item">
+            <a class="nav-link btn btn-primary text-white ms-2" href="{% url 'account_login' %}">
+              Sign In
+            </a>
+          </li>
+        {% endif %}
+      </ul>
+    </div>
+  </div>
+</nav>

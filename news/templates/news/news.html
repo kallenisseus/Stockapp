@@ -1,0 +1,31 @@
+<!--StockP\stockapp\news\templates\news.html -->
+
+
+{% extends 'global/base.html' %}
+{% load static %}
+{% block content %}
+
+<h1>Nyheter</h1>
+
+{% if query_ticker %}
+<h2>Nyheter för {{ query_ticker }}</h2>
+<ul>
+{% for news in query_news %}
+    <li>{{ news.published }} - <a href="{{ news.link }}">{{ news.title }}</a></li>
+{% endfor %}
+</ul>
+{% endif %}
+
+{% for ticker, news_list in all_news.items %}
+    {% if ticker != query_ticker %}
+        <h3>{{ ticker }}</h3>
+        <ul>
+        {% for news in news_list %}
+            <li>{{ news.published }} - <a href="{{ news.link }}">{{ news.title }}</a></li>
+        {% endfor %}
+        </ul>
+    {% endif %}
+{% endfor %}
+
+
+{% endblock %}

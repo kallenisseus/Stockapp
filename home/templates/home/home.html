@@ -1,0 +1,39 @@
+{% extends 'global/base.html' %}
+{% load static %}
+
+{% block title %}Home - StockApp{% endblock %}
+
+
+{% block content %}
+
+<div class="row justify-content-center mb-4">
+    <div class="col-md-8">
+        <div class="alert alert-info">
+            <h5>Welcome to StockApp!</h5>
+            <p>
+                Here you can track your favorite stocks. To get started, search for stocks and add them to your portfolio. 
+                Use the navigation bar to explore global indexes and your profile.
+            </p>
+        </div>
+    </div>
+</div>
+<div class="container py-5">
+    <!-- Ekonomi & Finans Section -->
+    <section class="mb-5">
+        <h3 class="fw-bold mb-4 text-center">Your Stocks</h3>
+        <div class="row g-4">
+            {% for stock in stocks %}
+            <div class="col-6 col-lg-4">
+                <article class="card article-card introduction-border h-100">
+                    <div class="card-body d-flex flex-column">
+                        <h6 class="fw-semibold mb-1">{{ stock.symbol }} - {{ stock.name }}</h6>
+                        <p class="small flex-grow-1 mb-2">Price: ${{ stock.price }}</p>
+                        <p class="small text-muted mb-0">Change: {{ stock.change }}</p>
+                    </div>
+                </article>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+</div>
+{% endblock %}

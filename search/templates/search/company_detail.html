@@ -1,0 +1,24 @@
+{% extends 'global/base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="card">
+        <div class="card-header">
+            <h2>{{ company.ticker }} - {{ company.name }}</h2>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <p><strong>Market:</strong> {{ company.market }}</p>
+                    <p><strong>Bransch:</strong> {{ company.sector }}</p>
+                    <p><strong>Country:</strong> {{ company.country }}</p>
+                </div>
+            </div>
+            <a href="{% url 'stock_search' %}" class="btn btn-primary mt-3">
+                Back to Search
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}

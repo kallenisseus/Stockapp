@@ -1,0 +1,18 @@
+<!-- search_results_partial.html -->
+{% if results %}
+<div class="list-group">
+    {% for company in results %}
+    <a href="{% url 'stocks:stock_detail' company.ticker|urlencode %}" 
+       class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+        <div>
+            <strong>{{ company.ticker }}</strong> - {{ company.name }}
+        </div>
+        <span class="badge bg-secondary">{{ company.sector }}</span>
+    </a>
+    {% endfor %}
+</div>
+{% elif query %}
+<div class="alert alert-info mt-3">
+    Inga resultat hittades för "{{ query }}"
+</div>
+{% endif %}

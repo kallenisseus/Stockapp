@@ -1,0 +1,47 @@
+.navbar-brand {
+    font-size: 1.5rem;
+    letter-spacing: 1px;
+}
+
+.nav-link {
+    font-size: 1.1rem;
+}
+
+.navbar-custom {
+  background-color: #123e55 !important; /* dark gray */
+}
+
+.navbar-custom .nav-link {
+  color: #f8f9fa !important; /* light text */
+}
+.navbar-custom .nav-link:hover {
+  color: #58a9e3 !important; 
+}
+
+
+.bi-person-circle {
+    vertical-align: middle;
+}
+
+
+/* Base card style */
+.card {
+  border: none; /* cleaner look */
+  border-radius: 1rem; /* smooth corners */
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); /* subtle shadow */
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+
+/* Extra small custom button */
+.btn-xs {
+    padding: 0.15rem 0.20rem !important; /* less padding */
+    font-size: 0.60rem !important;       /* smaller text */
+    line-height: 1.2;
+    border-radius: 0.2rem;
+}
+
+canvas {
+  image-rendering: crisp-edges;
+}
+

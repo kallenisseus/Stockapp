@@ -1,0 +1,400 @@
+<!--StockP\stockapp\stocks\templates\stocks\stock_detail.html -->
+
+{% extends 'global/base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="row">
+    <!-- LEFT SIDE: Chart + Chat stacked -->
+    <div class="col-8 d-flex flex-column">
+        <!-- Chart card -->
+        <div class="card mb-4 ">
+            <div class="card-body">
+                <div id="period-change" class="fw-bold fs-5 mb-3"></div>
+                <div class="collapse show" id="graphSection">
+                    <div class="chart-container" style="height: 400px;">
+                        <canvas id="priceChart"></canvas>
+                    </div>
+                    <div class="d-flex justify-content-center mt-2">
+                        <button class="btn btn-outline-primary btn-xs mx-1" data-period="1d">1D</button>
+                        <button class="btn btn-outline-primary btn-xs mx-1" data-period="1w">1W</button>
+                        <button class="btn btn-outline-primary btn-xs mx-1" data-period="1mo">1M</button>
+                        <button class="btn btn-outline-primary btn-xs mx-1" data-period="1y">1Y</button>
+                        <button class="btn btn-outline-primary btn-xs mx-1" data-period="5y">5Y</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- AI Chat card -->
+        <div class="card flex-shrink-0">
+            <div class="card-header bg-dark text-white">AI Chat</div>
+            <div class="card-body">
+                <p>Chat content goes here…</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- RIGHT SIDE: News fills total height -->
+    <div class="col-4 d-flex">
+        <div class="card w-100 flex-grow-1">
+            <div class=" card-header navbar-custom mb-4 text-white">
+                News Regarding - {{ company.name }} ({{ company.ticker }})
+            </div>
+            <div class="card-body overflow-auto">
+                <!-- News items here -->
+                <div class="mb-3 p-2 border-bottom">
+                    <h6><a href="#" class="text-decoration-none">Company X beats earnings expectations</a></h6>
+                    <small class="text-muted">Bloomberg • 2h ago • <span class="badge bg-success">Stock</span></small>
+                    <p class="mb-1">Shares rose 5% after reporting quarterly earnings above forecasts.</p>
+                </div>
+                                <!-- News Item 1 -->
+                <div class="mb-3 p-2 border-bottom">
+                    <h6><a href="#" class="text-decoration-none">Company X beats earnings expectations</a></h6>
+                    <small class="text-muted">Bloomberg • 2h ago • <span class="badge bg-success">Stock</span></small>
+                    <p class="mb-1">Shares of Company X rose 5% after reporting quarterly earnings above analyst forecasts.</p>
+                </div>
+
+                <!-- News Item 2 -->
+                <div class="mb-3 p-2 border-bottom">
+                    <h6><a href="#" class="text-decoration-none">Federal Reserve signals rate hike pause</a></h6>
+                    <small class="text-muted">Reuters • 4h ago • <span class="badge bg-info">Market</span></small>
+                    <p class="mb-1">The Fed indicated that interest rates may remain unchanged in the upcoming session, impacting tech stocks.</p>
+                </div>
+
+                <!-- News Item 3 -->
+                <div class="mb-3 p-2 border-bottom">
+                    <h6><a href="#" class="text-decoration-none">New environmental law affects energy companies</a></h6>
+                    <small class="text-muted">Financial Times • 6h ago • <span class="badge bg-warning">Regulation</span></small>
+                    <p class="mb-1">A new climate regulation could reshape investment strategies in the energy sector.</p>
+                </div>
+
+                <!-- News Item 4 -->
+                <div class="mb-3 p-2">
+                    <h6><a href="#" class="text-decoration-none">Global tensions push oil prices higher</a></h6>
+                    <small class="text-muted">BBC News • 8h ago • <span class="badge bg-danger">World</span></small>
+                    <p class="mb-1">Geopolitical concerns in the Middle East have driven crude oil to a 3-month high.</p>
+                </div>
+
+                                                <!-- News Item 1 -->
+                <div class="mb-3 p-2 border-bottom">
+                    <h6><a href="#" class="text-decoration-none">Company X beats earnings expectations</a></h6>
+                    <small class="text-muted">Bloomberg • 2h ago • <span class="badge bg-success">Stock</span></small>
+                    <p class="mb-1">Shares of Company X rose 5% after reporting quarterly earnings above analyst forecasts.</p>
+                </div>
+
+                <!-- News Item 2 -->
+                <div class="mb-3 p-2 border-bottom">
+                    <h6><a href="#" class="text-decoration-none">Federal Reserve signals rate hike pause</a></h6>
+                    <small class="text-muted">Reuters • 4h ago • <span class="badge bg-info">Market</span></small>
+                    <p class="mb-1">The Fed indicated that interest rates may remain unchanged in the upcoming session, impacting tech stocks.</p>
+                </div>
+
+                <!-- News Item 3 -->
+                <div class="mb-3 p-2 border-bottom">
+                    <h6><a href="#" class="text-decoration-none">New environmental law affects energy companies</a></h6>
+                    <small class="text-muted">Financial Times • 6h ago • <span class="badge bg-warning">Regulation</span></small>
+                    <p class="mb-1">A new climate regulation could reshape investment strategies in the energy sector.</p>
+                </div>
+
+                <!-- News Item 4 -->
+                <div class="mb-3 p-2">
+                    <h6><a href="#" class="text-decoration-none">Global tensions push oil prices higher</a></h6>
+                    <small class="text-muted">BBC News • 8h ago • <span class="badge bg-danger">World</span></small>
+                    <p class="mb-1">Geopolitical concerns in the Middle East have driven crude oil to a 3-month high.</p>
+                </div>
+                
+                <!-- More news... -->
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+
+
+
+
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/luxon@3.4.4/build/global/luxon.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1.3.1/dist/chartjs-adapter-luxon.umd.js"></script>
+
+<script>
+    // =============================
+    // 1. Parse all datasets from Django
+    // =============================
+    let allData = {};
+    try {
+        // all_data_json is rendered from Django context
+        allData = {{ all_data_json | safe }};
+        // Validate parsed data
+        if (typeof allData !== "object" || allData === null) {
+            throw new Error("Invalid all_data format");
+        }
+        console.log("allData after refresh:", allData, "Keys:", Object.keys(allData));
+    } catch (err) {
+        console.error("Error parsing all_data:", err);
+        allData = {};
+    }
+
+    // =============================
+    // 2. Helper function: convert single data point
+    // Converts raw OHLC data from Django into Chart.js friendly format
+    // =============================
+    const toPoint = (item) => {
+        // Convert ISO date string to timestamp in milliseconds
+        const x = luxon.DateTime.fromISO(item.date).toMillis();
+        return {
+            x,
+            o: Number(item.open),  // open price
+            h: Number(item.high),  // high price
+            l: Number(item.low),   // low price
+            c: Number(item.close)  // close price
+        };
+    };
+
+    // =============================
+    // Convert entire OHLC dataset into Chart.js format
+    // Creates two arrays: wicks (high/low) and bodies (open/close)
+    // =============================
+    const convertDataset = (data) => {
+        const points = data.map(toPoint).filter(d =>
+            Number.isFinite(d.o) && Number.isFinite(d.h) && Number.isFinite(d.l) && Number.isFinite(d.c)
+        );
+
+        return {
+            wicks: points.map(p => {
+                // Ensure a minimum wick height for visibility
+                const minWickHeight = 0.1;
+                const wickHigh = Math.max(p.h, p.l + minWickHeight);
+                const wickLow = Math.min(p.l, p.h - minWickHeight);
+                return { x: p.x, y: [wickLow, wickHigh], ...p };
+            }),
+            bodies: points.map(p => {
+                // Ensure a minimum body height for visibility
+                const minBodyHeight = 0.1;
+                const bodyTop = p.o === p.c ? p.o + minBodyHeight/2 : Math.max(p.o, p.c);
+                const bodyBottom = p.o === p.c ? p.c - minBodyHeight/2 : Math.min(p.o, p.c);
+                return { x: p.x, y: [bodyBottom, bodyTop], ...p };
+            })
+        };
+    };
+
+    // =============================
+    // Update % change text using pre-computed values from Django
+    // =============================
+    const updatePeriodChange = (period) => {
+        const periodData = allData[period] || {};
+        const change_price = periodData.change_price || 0;
+        const change_percent = periodData.change_percent || 0;
+        
+        const el = document.getElementById("period-change");
+        const arrow = change_price >= 0 ? "▲" : "▼";
+        const sign = change_price >= 0 ? "+" : "";
+
+        el.innerHTML = `Change: <span style="color: ${change_price >= 0 ? "#26a69a" : "#ef5350"}">
+                            ${arrow} ${sign}${change_price.toFixed(2)} (${change_percent.toFixed(2)}%)
+                        </span>`;
+    };
+
+    // =============================
+    // Function to get custom tick labels for a period
+    // Custom ticks come from Django-prepared data
+    // =============================
+    const getCustomTicks = (period) => {
+        const periodData = allData[period] || {};
+        const tickers = periodData.tickers || [];
+        
+        // Return array of objects with timestamp (x-axis) and label
+        return tickers.map(ticker => ({
+            value: ticker.ts, // timestamp position
+            label: ticker.label // text to display
+        }));
+    };
+
+    // =============================
+    // Chart.js initialization
+    // =============================
+    const ctx = document.getElementById("priceChart").getContext("2d");
+    let chart;
+
+    // Initialize chart with default 1Y data
+    function initializeChart() {
+        const initialPeriod = "1y";
+        const initialData = allData[initialPeriod] || {};
+        const ohlcData = initialData.ohlc || [];
+        
+        // Get custom ticks for initial period
+        const customTicks = getCustomTicks(initialPeriod);
+        
+        chart = new Chart(ctx, {
+            data: {
+                datasets: [
+                    {   // Wicks dataset (high/low)
+                        label: "{{ company.ticker }} High/Low",
+                        type: "bar",
+                        data: convertDataset(ohlcData).wicks,
+                        borderSkipped: false,
+                        borderWidth: 1,
+                        barPercentage: 1.0,
+                        categoryPercentage: 1.0,
+                        backgroundColor: ctx => {
+                            const { raw } = ctx;
+                            return (raw.c >= raw.o) ? "#26a69a" : "#ef5350";
+                        }
+                    },
+                    {   // Bodies dataset (open/close)
+                        label: "{{ company.ticker }} Open/Close",
+                        type: "bar",
+                        data: convertDataset(ohlcData).bodies,
+                        borderSkipped: false,
+                        borderWidth: 1,
+                        barPercentage: 1.0,
+                        categoryPercentage: 1.0,
+                        backgroundColor: ctx => {
+                            const { raw } = ctx;
+                            return (raw.c >= raw.o) ? "#26a69a80" : "#ef535080";
+                        },
+                        borderColor: ctx => {
+                            const { raw } = ctx;
+                            return (raw.c >= raw.o) ? "#26a69a" : "#ef5350";
+                        }
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                normalized: true,
+                parsing: { xAxisKey: "x", yAxisKey: "y" },
+                scales: {
+                    x: {
+                        type: "timeseries",
+                        adapters: { date: { zone: "Europe/Stockholm", locale: "sv-SE" } },
+                        grid: { display: false },
+                        offset: true,
+                        bounds: 'data',
+                        ticks: {
+                            autoSkip: false,
+                            maxRotation: 90,
+                            minRotation: 90,
+                            callback: function(value, index, values) {
+                                // Display custom tick labels for x-axis
+                                const matchingTick = customTicks.find(tick => tick.value === value);
+                                return matchingTick ? matchingTick.label : "";
+                            },
+                            source: 'data',
+                            min: customTicks.length > 0 ? customTicks[0].value : undefined,
+                            max: customTicks.length > 0 ? customTicks[customTicks.length - 1].value : undefined
+                        }
+                    },
+                    y: {
+                        beginAtZero: false,
+                        title: { display: true, text: "Price" },
+                        grid: { display: true }
+                    }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        mode: "nearest",
+                        intersect: false,
+                        callbacks: {
+                            title: (items) => {
+                                // Format timestamp for tooltip
+                                const ts = items[0].parsed.x;
+                                return luxon.DateTime.fromMillis(ts, { zone: "utc" })
+                                    .setZone("Europe/Stockholm")
+                                    .toLocaleString(luxon.DateTime.DATETIME_MED);
+                            },
+                            label: (ctx) => {
+                                const r = ctx.raw;
+                                return [
+                                    `Open:  ${r.o.toFixed(2)}`,
+                                    `High:  ${r.h.toFixed(2)}`,
+                                    `Low:   ${r.l.toFixed(2)}`,
+                                    `Close: ${r.c.toFixed(2)}`
+                                ];
+                            }
+                        }
+                    }
+                },
+                datasets: {
+                    bar: { minBarLength: 2 } // Ensure minimum bar length
+                }
+            }
+        });
+
+        // Show period change for default period
+        updatePeriodChange(initialPeriod);
+    }
+
+    // =============================
+    // Handle period button clicks
+    // =============================
+    function updateChartForPeriod(period) {
+        const periodData = allData[period] || {};
+        const ohlcData = periodData.ohlc || [];
+        
+        // Get custom ticks for selected period
+        const customTicks = getCustomTicks(period);
+        
+        const dataset = convertDataset(ohlcData);
+        chart.data.datasets[0].data = dataset.wicks;
+        chart.data.datasets[1].data = dataset.bodies;
+        
+        // Update x-axis ticks for new period
+        chart.options.scales.x.ticks.callback = function(value, index, values) {
+            const matchingTick = customTicks.find(tick => tick.value === value);
+            return matchingTick ? matchingTick.label : "";
+        };
+        
+        // Update min/max bounds
+        chart.options.scales.x.ticks.min = customTicks.length > 0 ? customTicks[0].value : undefined;
+        chart.options.scales.x.ticks.max = customTicks.length > 0 ? customTicks[customTicks.length - 1].value : undefined;
+        
+        // Update change display
+        updatePeriodChange(period);
+        chart.update();
+    }
+
+    // =============================
+    // Initialize on page load
+    // =============================
+    document.addEventListener('DOMContentLoaded', function() {
+        initializeChart();
+        
+        // Set 1Y button as active by default
+        const oneYearButton = document.querySelector('[data-period="1y"]');
+        if (oneYearButton) {
+            document.querySelectorAll("[data-period]").forEach(btn => {
+                btn.classList.remove("active", "btn-primary");
+                btn.classList.add("btn-outline-primary");
+            });
+            oneYearButton.classList.add("active", "btn-primary");
+            oneYearButton.classList.remove("btn-outline-primary");
+        }
+
+        // Add click event for all period buttons
+        document.querySelectorAll("[data-period]").forEach(button => {
+            button.addEventListener("click", function () {
+                const period = this.dataset.period;
+
+                // Toggle active button style
+                document.querySelectorAll("[data-period]").forEach(btn => {
+                    btn.classList.remove("active", "btn-primary");
+                    btn.classList.add("btn-outline-primary");
+                });
+                this.classList.add("active", "btn-primary");
+                this.classList.remove("btn-outline-primary");
+
+                // Update chart with selected period
+                updateChartForPeriod(period);
+            });
+        });
+    });
+</script>
+{% endblock %}

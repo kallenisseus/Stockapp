@@ -1,0 +1,73 @@
+ <!-- StockP\stockapp\search\templates\search\search_results.html -->
+
+{% extends 'global/base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="container mt-4">
+    <h1 class="mb-4">Discover Stocks</h1>
+    
+    <!-- Search form -->
+    <form id="search-form" class="mb-4">
+        <div class="input-group">
+            <input type="text" id="search-input" name="q" class="form-control" 
+                   placeholder="Search ticker or company name" 
+                   value="{{ query }}" autocomplete="off">
+            <button type="submit" class="btn btn-primary ">
+                <i class="bi bi-search"></i> Search
+            </button>
+        </div>
+    </form>
+
+    <!-- Results container -->
+    <div id="search-results" class="list-group">
+        {% if results %}
+            {% for company in results %}
+            <a href="{% url 'stocks:stock_detail' company.ticker|urlencode %}" 
+               class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                <div>
+                    <strong>{{ company.ticker }}</strong> - {{ company.name }}
+                </div>
+                <span class="badge bg-secondary">{{ company.sector }}</span>
+            </a>
+            {% endfor %}
+        {% elif query %}
+        <div class="alert alert-info mt-3">
+            No results for "{{ query }}"
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+{% block extra_js %}
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script>
+$(document).ready(function() {
+    let timeout = null;
+
+    $('#search-input').on('input', function() {
+        clearTimeout(timeout);
+        timeout = setTimeout(function() {
+            const query = $('#search-input').val().toLowerCase();
+
+            $.ajax({
+                url: '{% url 'search_view' %}',
+                data: { 'q': query },
+                success: function(data) {
+                    $('#search-results').html(data.results_html);
+                },
+                error: function(xhr, status, error) {
+                    console.log('Error:', error);
+                }
+            });
+        }, 300);
+    });
+
+    $('#search-form').submit(function(e) {
+        e.preventDefault();
+        $('#search-input').trigger('input');
+    });
+});
+</script>
+{% endblock %}
+{% endblock %}

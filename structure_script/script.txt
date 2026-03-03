@@ -1,0 +1,23 @@
+function Show-Tree {
+    param(
+        [string]$Path = ".",
+        [int]$Indent = 0
+    )
+
+    # skriv ut mappens namn
+    Write-Output (" " * $Indent + (Split-Path $Path -Leaf))
+
+    # lista .py-filer i denna mapp
+    Get-ChildItem $Path -File -Filter *.py | ForEach-Object {
+        Write-Output (" " * ($Indent + 2) + $_.Name)
+    }
+
+    # rekursivt in i undermappar (ignorera venv, cache osv.)
+    Get-ChildItem $Path -Directory | Where-Object {
+        $_.Name -notin @("venv","__pycache__",".git",".mypy_cache",".pytest_cache")
+    } | ForEach-Object {
+        Show-Tree -Path $_.FullName -Indent ($Indent + 2)
+    }
+}
+
+Show-Tree | Out-File structure.txt
