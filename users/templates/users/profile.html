@@ -1,0 +1,133 @@
+{% extends 'global/base.html' %}
+{% load i18n %}
+{% load currency_tags %}
+
+{% block title %}Profile - StockApp{% endblock %}
+
+{% block content %}
+{% trans "Not set" as not_set_label %}
+<div class="container py-4">
+    {% if messages %}
+        {% for message in messages %}
+            <div class="alert alert-{{ message.tags|default:'info' }}">{{ message }}</div>
+        {% endfor %}
+    {% endif %}
+
+    <div class="row g-4">
+        <div class="col-lg-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h4 class="mb-3">{% trans "User Overview" %}</h4>
+                    <p class="mb-2"><strong>{% trans "Username" %}:</strong> {{ profile_user.username }}</p>
+                    <p class="mb-2"><strong>{% trans "Email" %}:</strong> {{ profile_user.email|default:not_set_label }}</p>
+                    <p class="mb-2"><strong>{% trans "Joined" %}:</strong> {{ profile_user.date_joined|date:"Y-m-d H:i" }}</p>
+                    <p class="mb-2"><strong>{% trans "Watchlist stocks" %}:</strong> {{ watchlist_count }}</p>
+                    <p class="mb-0"><strong>{% trans "Total snapshot value" %}:</strong> {{ total_value_display }}</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-8">
+            <div class="card mb-4">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h4 class="mb-0">{% trans "Your Stocks" %}</h4>
+                        <form method="post" class="mb-0">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="randomize_watchlist">
+                            <button type="submit" class="btn btn-outline-primary btn-sm">{% trans "Load 10 random stocks" %}</button>
+                        </form>
+                    </div>
+
+                    <form method="post" class="row g-2 mb-3">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="add_watchlist">
+                        <div class="col-md-8">
+                            {{ add_form.ticker }}
+                        </div>
+                        <div class="col-md-4">
+                            <button type="submit" class="btn btn-primary w-100">{% trans "Add stock" %}</button>
+                        </div>
+                    </form>
+
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>{% trans "Ticker" %}</th>
+                                    <th>{% trans "Company" %}</th>
+                                    <th>{% trans "Price" %} ({{ selected_currency }})</th>
+                                    <th>{% trans "Daily change" %}</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in watchlist_rows %}
+                                <tr>
+                                    <td>
+                                        <a href="{% url 'stocks:stock_detail' row.item.company.ticker|urlencode %}">
+                                            {{ row.item.company.ticker }}
+                                        </a>
+                                    </td>
+                                    <td>{{ row.item.company.name }}</td>
+                                    <td>
+                                        {% if row.quote %}
+                                            {{ row.quote.current_price|money:selected_currency }}
+                                        {% else %}
+                                            -
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if row.quote %}
+                                            <span class="{% if row.quote.change_price >= 0 %}text-success{% else %}text-danger{% endif %}">
+                                                {% if row.quote.change_price >= 0 %}+{% endif %}{{ row.quote.change_price|floatformat:2 }}
+                                                ({% if row.quote.change_percent >= 0 %}+{% endif %}{{ row.quote.change_percent|floatformat:2 }}%)
+                                            </span>
+                                        {% else %}
+                                            -
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <form method="post" class="mb-0">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="action" value="remove_watchlist">
+                                            <input type="hidden" name="company_id" value="{{ row.item.company.id }}">
+                                            <button type="submit" class="btn btn-outline-danger btn-sm">{% trans "Remove" %}</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="5" class="text-muted">{% trans "No stocks in your watchlist yet." %}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-body">
+                    <h4 class="mb-3">{% trans "Settings" %}</h4>
+                    <form method="post" class="row g-3">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="update_preferences">
+                        <div class="col-md-6">
+                            <label class="form-label" for="{{ preference_form.language.id_for_label }}">{% trans "Language" %}</label>
+                            {{ preference_form.language }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="{{ preference_form.currency.id_for_label }}">{% trans "Currency" %}</label>
+                            {{ preference_form.currency }}
+                        </div>
+                        <div class="col-12">
+                            <button type="submit" class="btn btn-primary">{% trans "Save settings" %}</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

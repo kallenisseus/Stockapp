@@ -15,9 +15,14 @@
                     <p><strong>Country:</strong> {{ company.country }}</p>
                 </div>
             </div>
-            <a href="{% url 'stock_search' %}" class="btn btn-primary mt-3">
-                Back to Search
-            </a>
+            <div class="d-flex gap-2">
+                <a href="{% url 'stocks:stock_detail' company.ticker|urlencode %}" class="btn btn-primary mt-3">
+                    Open Stock Page
+                </a>
+                <a href="{% url 'search_view' %}" class="btn btn-outline-secondary mt-3">
+                    Back to Search
+                </a>
+            </div>
         </div>
     </div>
 </div>

@@ -59,7 +59,7 @@ def company_detail(request, ticker):
     """
     # Decode the ticker from the URL and retrieve the corresponding company
     decoded_ticker = unquote(ticker)
-    company = get_object_or_404(Company, ticker=decoded_ticker)
+    company = get_object_or_404(Company, ticker__iexact=decoded_ticker)
     
     # Render the company detail template with the company object
     return render(request, 'search/company_detail.html', {'company': company})

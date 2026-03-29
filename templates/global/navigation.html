@@ -1,4 +1,5 @@
 {# StockP\stockapp\templates\global\navigation.html #}
+{% load i18n %}
 
 
 {# ======================= #}
@@ -40,7 +41,7 @@
         {# --- Search Link --- #}
         {# Constant regardless of login state #}
         <li class="nav-item">
-          <a class="nav-link" href="{% url 'search_view' %}">Discover</a>
+          <a class="nav-link" href="{% url 'search_view' %}">{% trans "Discover" %}</a>
         </li>
         
         {% if user.is_authenticated %}
@@ -60,10 +61,14 @@
               </svg>
             </a>
           </li>
+
+          <li class="nav-item">
+            <span class="nav-link disabled">{{ selected_currency }}</span>
+          </li>
           
           {# --- Logout Link --- #}
           <li class="nav-item">
-            <a class="nav-link" href="{% url 'profile' %}">Profile</a>
+            <a class="nav-link" href="{% url 'account_logout' %}">{% trans "Sign Out" %}</a>
           </li>
           
         {% else %}
@@ -75,7 +80,7 @@
           {# Regular link as fallback #}
           <li class="nav-item">
             <a class="nav-link btn btn-primary text-white ms-2" href="{% url 'account_login' %}">
-              Sign In
+              {% trans "Sign In" %}
             </a>
           </li>
         {% endif %}

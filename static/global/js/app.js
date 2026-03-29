@@ -1,15 +1,6 @@
-// StockP\stockapp\static\global\js\app.js
+// Global app bootstrap.
+// Keep this file syntax-safe across all pages; page-specific scripts live in templates.
 
-// login
-$(document).on('click', '.login-link', function() {
-    $.get($(this).attr('href'), function(data) {
-        $('body').append(data);
-        $('#login-modal').show();
-    });
-    return false;
+document.addEventListener("DOMContentLoaded", () => {
+  // Reserved hook for future global UI behavior.
 });
-
-// search
-<script src="{% static 'js/jquery.min.js' %}"></script>
-
-// stock chart

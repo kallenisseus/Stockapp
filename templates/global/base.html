@@ -1,9 +1,10 @@
 {# StockP\stockapp\templates\global\base.html #}
 
 {% load static %}
+{% load i18n %}
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ selected_language|default:'en' }}">
 <head>
     <meta charset="UTF-8">
     <title>{% block title %}StockApp{% endblock %}</title>

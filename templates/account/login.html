@@ -1,6 +1,7 @@
 {# StockP\stockapp\users\templates\users\login.html #}
 {% extends "global/base.html" %}
 {% load static %}
+{% load i18n %}
 
 {% block content %}
 <div class="container my-5">
@@ -9,6 +10,9 @@
       <div class="card shadow">
         <div class="card-body p-4">
           <h2 class="text-center mb-4">Sign In</h2>
+          <div class="alert alert-secondary small" role="alert">
+            {% trans "Development demo account:" %} <strong>Admin / Admin</strong>
+          </div>
           <form method="POST" action="{% url 'account_login' %}">
             {% csrf_token %}
             
