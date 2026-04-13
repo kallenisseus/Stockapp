@@ -1,21 +1,12 @@
-import re
-
 from django.core.cache import cache
 import yfinance as yf
 
 from stockapp.currency import convert_amount, detect_base_currency
 
+from .symbols import sanitized_symbol, yahoo_symbol_for_company
 
-def yahoo_symbol_for_company(company):
-    ticker = (company.ticker or "").strip().replace(" ", "-").replace("/", "-")
-    market = (getattr(company, "market", "") or "").lower().strip()
-    if market == "nasdaq stockholm" and not ticker.endswith(".ST"):
-        ticker += ".ST"
-    return ticker
-
-
-def sanitized_symbol(symbol):
-    return re.sub(r"[^a-zA-Z0-9.-]", "_", symbol)
+QUOTE_CACHE_TIMEOUT_SECONDS = 3600
+QUOTE_CACHE_FAILURE_TIMEOUT_SECONDS = 300
 
 
 def raw_quote_for_company(company):
@@ -29,7 +20,7 @@ def raw_quote_for_company(company):
         ticker = yf.Ticker(symbol)
         data = ticker.history(period="2d", interval="1d", auto_adjust=False, prepost=False)
         if data.empty:
-            cache.set(cache_key, False, timeout=300)
+            cache.set(cache_key, False, timeout=QUOTE_CACHE_FAILURE_TIMEOUT_SECONDS)
             return None
 
         source_currency = detect_base_currency(
@@ -38,7 +29,7 @@ def raw_quote_for_company(company):
         current_price = float(data["Close"].iloc[-1])
         previous_close = float(data["Close"].iloc[-2]) if len(data) > 1 else current_price
     except Exception:
-        cache.set(cache_key, False, timeout=300)
+        cache.set(cache_key, False, timeout=QUOTE_CACHE_FAILURE_TIMEOUT_SECONDS)
         return None
 
     payload = {
@@ -47,7 +38,7 @@ def raw_quote_for_company(company):
         "current_price": current_price,
         "previous_close": previous_close,
     }
-    cache.set(cache_key, payload, timeout=300)
+    cache.set(cache_key, payload, timeout=QUOTE_CACHE_TIMEOUT_SECONDS)
     return payload
 
 

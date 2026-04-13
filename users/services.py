@@ -2,15 +2,16 @@ from types import SimpleNamespace
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import transaction
 
 from search.models import Company
+from stockapp.currency import normalize_target_currency
 
 from .models import UserPreference, UserWatchlist
 
 DEFAULT_WATCHLIST_SIZE = 10
 DEMO_USERNAME = "Admin"
 DEMO_PASSWORD = "Admin"
+SESSION_CURRENCY_KEY = "preferred_currency"
 
 
 def ensure_demo_admin_user():
@@ -43,39 +44,39 @@ def get_or_create_preferences(user):
     return preference
 
 
-@transaction.atomic
-def ensure_watchlist_size(user, target_size=DEFAULT_WATCHLIST_SIZE):
-    if not getattr(user, "is_authenticated", False):
-        return
+def get_effective_preferences(request):
+    user = getattr(request, "user", None)
+    if getattr(user, "is_authenticated", False):
+        return get_or_create_preferences(user)
 
-    existing_ids = set(
-        UserWatchlist.objects.filter(user=user).values_list("company_id", flat=True)
-    )
-    if len(existing_ids) >= target_size:
-        return
+    session = getattr(request, "session", None)
+    session_currency = None
+    if session is not None:
+        session_currency = session.get(SESSION_CURRENCY_KEY)
 
-    missing = target_size - len(existing_ids)
-    candidates = (
-        Company.objects.exclude(id__in=existing_ids).order_by("?")[:missing]
-    )
-    UserWatchlist.objects.bulk_create(
-        [UserWatchlist(user=user, company=company) for company in candidates],
-        ignore_conflicts=True,
+    return SimpleNamespace(
+        language=settings.LANGUAGE_CODE,
+        currency=normalize_target_currency(session_currency),
     )
 
 
-@transaction.atomic
-def replace_watchlist_with_random(user, target_size=DEFAULT_WATCHLIST_SIZE):
-    if not getattr(user, "is_authenticated", False):
-        return
+def set_selected_currency(request, currency):
+    normalized_currency = normalize_target_currency(currency)
+    user = getattr(request, "user", None)
 
-    UserWatchlist.objects.filter(user=user).delete()
-    selected = Company.objects.order_by("?")[:target_size]
-    UserWatchlist.objects.bulk_create(
-        [UserWatchlist(user=user, company=company) for company in selected],
-        ignore_conflicts=True,
-    )
+    if getattr(user, "is_authenticated", False):
+        preference = get_or_create_preferences(user)
+        if preference.currency != normalized_currency:
+            preference.currency = normalized_currency
+            preference.save()
+        request.user_preference = preference
+    else:
+        session = getattr(request, "session", None)
+        if session is not None:
+            session[SESSION_CURRENCY_KEY] = normalized_currency
 
+    request.selected_currency = normalized_currency
+    return normalized_currency
 
 def remove_watchlist_stock(user, company_id):
     if not getattr(user, "is_authenticated", False):

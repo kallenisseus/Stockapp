@@ -9,8 +9,6 @@
 
   <div class="container-fluid">
     
-    {# --- Brand Logo --- #}
-    {# Always links back to homepage #}
     <a class="navbar-brand fw-bold" href="{% url 'home' %}">StockApp</a>
     
     {# --- Collapsible Menu --- #}
@@ -39,16 +37,13 @@
       <ul class="navbar-nav ms-auto">
         
         {# --- Search Link --- #}
-        {# Constant regardless of login state #}
+
         <li class="nav-item">
           <a class="nav-link" href="{% url 'search_view' %}">{% trans "Discover" %}</a>
         </li>
         
         {% if user.is_authenticated %}
-          {# ======================= #}
-          {# LOGGED-IN USER MENU #}
-          {# ======================= #}
-          
+
           {# --- Profile Link --- #}
           {# Shows username + profile icon #}
           <li class="nav-item">
@@ -61,10 +56,6 @@
               </svg>
             </a>
           </li>
-
-          <li class="nav-item">
-            <span class="nav-link disabled">{{ selected_currency }}</span>
-          </li>
           
           {# --- Logout Link --- #}
           <li class="nav-item">
@@ -75,9 +66,7 @@
           {# ======================= #}
           {# GUEST USER MENU #}
           {# ======================= #}
-          
-          {# --- Alternative Login Link --- #}
-          {# Regular link as fallback #}
+        
           <li class="nav-item">
             <a class="nav-link btn btn-primary text-white ms-2" href="{% url 'account_login' %}">
               {% trans "Sign In" %}
@@ -87,4 +76,5 @@
       </ul>
     </div>
   </div>
+
 </nav>

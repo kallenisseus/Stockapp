@@ -1,8 +1,13 @@
 {% extends 'global/base.html' %}
+{% load static %}
 {% load i18n %}
 {% load currency_tags %}
 
 {% block title %}Profile - StockApp{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'users/css/pages/profile.css' %}">
+{% endblock %}
 
 {% block content %}
 {% trans "Not set" as not_set_label %}
@@ -32,18 +37,18 @@
                 <div class="card-body">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <h4 class="mb-0">{% trans "Your Stocks" %}</h4>
-                        <form method="post" class="mb-0">
-                            {% csrf_token %}
-                            <input type="hidden" name="action" value="randomize_watchlist">
-                            <button type="submit" class="btn btn-outline-primary btn-sm">{% trans "Load 10 random stocks" %}</button>
-                        </form>
+                        <span class="text-muted small">{% trans "Max 10 stocks" %}</span>
                     </div>
 
                     <form method="post" class="row g-2 mb-3">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="add_watchlist">
+                        <div id="profile-watchlist-config" class="d-none" data-suggestions-url="{% url 'watchlist_suggestions' %}"></div>
                         <div class="col-md-8">
-                            {{ add_form.ticker }}
+                            <div class="watchlist-add-shell">
+                                {{ add_form.ticker }}
+                                <div id="watchlist-suggestions" class="watchlist-suggestions is-hidden"></div>
+                            </div>
                         </div>
                         <div class="col-md-4">
                             <button type="submit" class="btn btn-primary w-100">{% trans "Add stock" %}</button>
@@ -130,4 +135,8 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'users/js/pages/profile_watchlist.js' %}"></script>
 {% endblock %}

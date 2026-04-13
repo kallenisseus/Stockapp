@@ -1,0 +1,32 @@
+{% load i18n %}
+
+<details class="currency-switcher{% if currency_switcher_classes %} {{ currency_switcher_classes }}{% endif %}" data-currency-dock>
+    <summary class="currency-switcher__toggle">
+        <span class="currency-switcher__label">{% trans "Currency" %}</span>
+        <span class="currency-switcher__value-wrap">
+            <span class="currency-switcher__value">{{ selected_currency }}</span>
+            <span class="currency-switcher__arrow" aria-hidden="true">&#9662;</span>
+        </span>
+    </summary>
+    <ul class="currency-switcher__list">
+        {% for currency in supported_currencies %}
+            <li class="currency-switcher__item">
+                <form method="post" action="{% url 'users:update_currency' %}" class="currency-switcher__item-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <input type="hidden" name="currency" value="{{ currency }}">
+                    <button
+                        type="submit"
+                        class="currency-switcher__option{% if currency == selected_currency %} is-active{% endif %}"
+                        {% if currency == selected_currency %}aria-current="true"{% endif %}
+                    >
+                        <span>{{ currency }}</span>
+                        {% if currency == selected_currency %}
+                            <span class="currency-switcher__check" aria-hidden="true">&#10003;</span>
+                        {% endif %}
+                    </button>
+                </form>
+            </li>
+        {% endfor %}
+    </ul>
+</details>

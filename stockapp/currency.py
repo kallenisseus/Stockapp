@@ -139,6 +139,7 @@ def convert_ohlc_series(ohlc_rows, source_currency, target_currency):
                 "high": round(float(row["high"]) * source_multiplier * rate, 4),
                 "low": round(float(row["low"]) * source_multiplier * rate, 4),
                 "close": round(float(row["close"]) * source_multiplier * rate, 4),
+                "volume": int(row["volume"]) if row.get("volume") is not None else None,
             }
         )
     return converted

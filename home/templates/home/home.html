@@ -22,14 +22,17 @@
     </div>
 </div>
 <div class="container py-5">
-    <section class="mb-5">
+    <section class="mb-5 home-stocks-section">
         <h3 class="fw-bold mb-4 text-center">
             {% if user.is_authenticated %}
                 {% trans "Your Stocks" %}
             {% else %}
-                {% trans "Market Snapshot" %}
+                {% trans "Here you will see Your Stocks" %}
             {% endif %}
         </h3>
+        <div class="home-currency-switcher-dock">
+            {% include 'global/currency_switcher.html' with currency_switcher_classes='currency-switcher--home' %}
+        </div>
         <div class="row g-4">
             {% for stock in stocks %}
             <div class="col-6 col-lg-4">

@@ -1,80 +1,137 @@
-from urllib.parse import unquote
-import json
 import logging
+from urllib.parse import unquote
 
-from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
-import pandas as pd
-import yfinance as yf
 
+from news.company_intelligence import fetch_company_intelligence
+from news.company_intelligence.storage import (
+    DEFAULT_INTELLIGENCE_PAGE_SIZE,
+    MAX_INTELLIGENCE_PAGE_SIZE,
+    build_company_intelligence_initial_sections,
+    fetch_company_intelligence_page,
+    normalize_intelligence_category,
+)
 from search.models import Company
 from stockapp.currency import (
-    convert_ohlc_series,
     currency_symbol,
-    detect_base_currency,
     normalize_target_currency,
 )
-from stocks.services import sanitized_symbol, yahoo_symbol_for_company
+from stocks.charting import build_tick_positions
+from stocks.history_store import build_metric_history_payload
+from stocks.services.stock_detail_page import (
+    build_background_stock_period_data,
+    build_initial_stock_period_data,
+)
 from users.services import get_or_create_preferences
 
 logger = logging.getLogger(__name__)
+INITIAL_INTELLIGENCE_PAGE_SIZE = DEFAULT_INTELLIGENCE_PAGE_SIZE
+
+EMPTY_COMPANY_INTELLIGENCE = {
+    "website": "",
+    "metrics": [],
+    "sections": {
+        "reports": {"items": [], "next_cursor": None, "has_more": False},
+        "news": {"items": [], "next_cursor": None, "has_more": False},
+        "insider": {"items": [], "next_cursor": None, "has_more": False},
+    },
+}
 
 
-def ticker_creation(all_data):
-    tickers = {}
-    for period, dataset in all_data.items():
-        if not dataset:
-            tickers[period] = []
-            continue
+def stock_detail_payload(request, ticker):
+    original_ticker = unquote(ticker).strip()
+    company = get_object_or_404(Company, ticker__iexact=original_ticker)
 
-        dates = pd.to_datetime(
-            [point["date"] for point in dataset],
-            errors="coerce",
-            utc=True,
-        ).tz_convert("Europe/Stockholm")
-        dates = pd.Series(dates)
+    preference = get_or_create_preferences(request.user)
+    selected_currency = normalize_target_currency(getattr(preference, "currency", "USD"))
 
-        if dates.empty:
-            tickers[period] = []
-            continue
+    all_data = build_initial_stock_period_data(company, selected_currency)
+    metric_history = build_metric_history_payload(company)
 
-        if period == "1d":
-            filtered = dates[(dates.dt.minute == 0) & (dates.dt.hour >= 9) & (dates.dt.hour <= 24)]
-            fmt = "%H:%M"
-        elif period in {"1w", "1mo"}:
-            filtered = dates.groupby(dates.dt.date).first()
-            fmt = "%d %b"
-        elif period == "1y":
-            filtered = dates.groupby([dates.dt.year, dates.dt.month]).first()
-            fmt = "%b %y"
-        elif period == "5y":
-            filtered = dates.groupby(dates.dt.year).first()
-            fmt = "%Y"
-        else:
-            filtered = dates
-            fmt = "%Y-%m-%d"
-
-        sampled = filtered.iloc[::1]
-        tickers[period] = [
-            {
-                "ts": int(d.timestamp() * 1000),
-                "label": d.strftime(fmt),
-            }
-            for d in sampled
-        ]
-
-    return tickers
+    return JsonResponse(
+        {
+            "all_data": all_data,
+            "metric_history": metric_history,
+            "selected_currency": selected_currency,
+            "selected_currency_symbol": currency_symbol(selected_currency),
+        }
+    )
 
 
-def compute_change(dataset):
-    if not dataset:
-        return 0.0, 0.0
-    first_close = dataset[0]["close"]
-    last_close = dataset[-1]["close"]
-    price_change = last_close - first_close
-    percent_change = (price_change / first_close * 100) if first_close != 0 else 0.0
-    return round(price_change, 2), round(percent_change, 2)
+def stock_detail_background_payload(request, ticker):
+    original_ticker = unquote(ticker).strip()
+    company = get_object_or_404(Company, ticker__iexact=original_ticker)
+
+    preference = get_or_create_preferences(request.user)
+    selected_currency = normalize_target_currency(getattr(preference, "currency", "USD"))
+
+    all_data = build_background_stock_period_data(company, selected_currency)
+    website = ""
+    metrics = []
+    try:
+        company_intelligence = fetch_company_intelligence(company)
+        website = company_intelligence.get("website") or ""
+        metrics = company_intelligence.get("metrics") or []
+    except Exception as exc:
+        logger.warning(
+            "Could not fetch company intelligence for %s (%s): %s",
+            company.ticker,
+            company.id,
+            exc,
+        )
+    sections = build_company_intelligence_initial_sections(
+        company,
+        page_size=INITIAL_INTELLIGENCE_PAGE_SIZE,
+    )
+    metric_history = build_metric_history_payload(company)
+
+    return JsonResponse(
+        {
+            "all_data": all_data,
+            "company_intelligence": {
+                "website": website,
+                "metrics": metrics,
+                "sections": sections,
+                "reports": sections["reports"]["items"],
+                "official_updates": sections["news"]["items"],
+                "insider_items": sections["insider"]["items"],
+            },
+            "metric_history": metric_history,
+            "selected_currency": selected_currency,
+            "selected_currency_symbol": currency_symbol(selected_currency),
+        }
+    )
+
+
+def stock_detail_intelligence_page(request, ticker, category):
+    original_ticker = unquote(ticker).strip()
+    company = get_object_or_404(Company, ticker__iexact=original_ticker)
+
+    normalized_category = normalize_intelligence_category(category)
+    if not normalized_category:
+        return JsonResponse({"error": "Unsupported category"}, status=400)
+
+    limit_raw = request.GET.get("limit")
+    try:
+        limit = int(limit_raw) if limit_raw is not None else DEFAULT_INTELLIGENCE_PAGE_SIZE
+    except (TypeError, ValueError):
+        limit = DEFAULT_INTELLIGENCE_PAGE_SIZE
+    limit = max(1, min(limit, MAX_INTELLIGENCE_PAGE_SIZE))
+
+    cursor = request.GET.get("cursor") or None
+    page = fetch_company_intelligence_page(
+        company=company,
+        category=normalized_category,
+        limit=limit,
+        cursor=cursor,
+    )
+    return JsonResponse(
+        {
+            "category": normalized_category,
+            **page,
+        }
+    )
 
 
 def stock_detail(request, ticker):
@@ -84,95 +141,21 @@ def stock_detail(request, ticker):
     preference = get_or_create_preferences(request.user)
     selected_currency = normalize_target_currency(getattr(preference, "currency", "USD"))
 
-    yahoo_symbol = yahoo_symbol_for_company(company)
-    stock = yf.Ticker(yahoo_symbol)
-
-    try:
-        fast_info = getattr(stock, "fast_info", {}) or {}
-        fast_currency = fast_info.get("currency")
-    except Exception:
-        fast_currency = None
-    source_currency = detect_base_currency(company, fast_currency)
-
-    all_periods = {
-        "1d": ("1d", "1m"),
-        "1w": ("5d", "5m"),
-        "1mo": ("1mo", "15m"),
-        "1y": ("1y", "1d"),
-        "5y": ("5y", "1d"),
-    }
-
-    all_data = {}
-
-    for period, (yf_period, interval) in all_periods.items():
-        cache_key = f"stock_data_raw_{sanitized_symbol(yahoo_symbol)}_{period}"
-        cached_data = cache.get(cache_key)
-
-        if not cached_data:
-            try:
-                data = stock.history(period=yf_period, interval=interval, auto_adjust=False, prepost=False)
-                if data.empty:
-                    raise Exception(f"No data returned for {yahoo_symbol} ({period})")
-
-                if getattr(data.index, "tz", None) is None:
-                    data.index = data.index.tz_localize("UTC")
-                data.index = data.index.tz_convert("Europe/Stockholm")
-                historical_data = [
-                    {
-                        "date": index.isoformat(),
-                        "open": round(float(row["Open"]), 4),
-                        "high": round(float(row["High"]), 4),
-                        "low": round(float(row["Low"]), 4),
-                        "close": round(float(row["Close"]), 4),
-                    }
-                    for index, row in data.iterrows()
-                ]
-
-                tickers = ticker_creation({period: historical_data})[period]
-                cached_data = {
-                    "ohlc_raw": historical_data,
-                    "tickers": tickers,
-                    "source_currency": source_currency,
-                }
-                cache.set(cache_key, cached_data, 3600)
-                logger.debug(f"Fetched raw {yahoo_symbol} {period}: {len(historical_data)} rows")
-            except Exception as exc:
-                logger.error(f"Error fetching {yahoo_symbol} ({period}): {exc}")
-                cached_data = {
-                    "ohlc_raw": [],
-                    "tickers": [],
-                    "source_currency": source_currency,
-                }
-
-        period_source_currency = cached_data.get("source_currency", source_currency)
-        converted_ohlc = convert_ohlc_series(
-            cached_data.get("ohlc_raw", []),
-            period_source_currency,
-            selected_currency,
-        )
-        change_price, change_percent = compute_change(converted_ohlc)
-
-        all_data[period] = {
-            "ohlc": converted_ohlc,
-            "tickers": cached_data.get("tickers", []),
-            "change_price": change_price,
-            "change_percent": change_percent,
-        }
-
     context = {
         "company": company,
-        "all_data_json": json.dumps(all_data),
-        "current_period": "1y",
+        "company_intelligence": EMPTY_COMPANY_INTELLIGENCE,
+        "current_period": "5y",
         "selected_currency": selected_currency,
         "selected_currency_symbol": currency_symbol(selected_currency),
     }
 
-    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-        return JsonResponse(
-            {
-                "all_data_json": context["all_data_json"],
-                "selected_currency": selected_currency,
-            }
-        )
-
     return render(request, "stocks/stock_detail.html", context)
+
+
+__all__ = [
+    "build_tick_positions",
+    "stock_detail",
+    "stock_detail_background_payload",
+    "stock_detail_intelligence_page",
+    "stock_detail_payload",
+]

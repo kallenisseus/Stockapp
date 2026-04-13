@@ -1,0 +1,15 @@
+.watchlist-add-shell {
+    position: relative;
+}
+
+.watchlist-suggestions {
+    position: absolute;
+    top: calc(100% + 0.35rem);
+    left: 0;
+    right: 0;
+    z-index: 30;
+}
+
+.watchlist-suggestions.is-hidden {
+    display: none;
+}

@@ -25,7 +25,13 @@ class WatchlistAddForm(forms.Form):
     ticker = forms.CharField(
         max_length=20,
         label=_("Add stock by ticker"),
-        widget=forms.TextInput(attrs={"placeholder": "AAPL", "class": "form-control"}),
+        widget=forms.TextInput(
+            attrs={
+                "placeholder": "AAPL",
+                "class": "form-control",
+                "autocomplete": "off",
+            }
+        ),
     )
 
     def clean_ticker(self):

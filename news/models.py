@@ -1,3 +1,47 @@
 from django.db import models
+from django.utils import timezone
 
-# Create your models here.
+from search.models import Company
+
+
+class CompanyIntelligenceItem(models.Model):
+    CATEGORY_REPORTS = "reports"
+    CATEGORY_NEWS = "news"
+    CATEGORY_INSIDER = "insider"
+    CATEGORY_CHOICES = (
+        (CATEGORY_REPORTS, "Reports Filings"),
+        (CATEGORY_NEWS, "News"),
+        (CATEGORY_INSIDER, "Insider Trades"),
+    )
+
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name="intelligence_items",
+    )
+    category = models.CharField(max_length=16, choices=CATEGORY_CHOICES)
+    title = models.CharField(max_length=512)
+    url = models.URLField(max_length=1000)
+    source = models.CharField(max_length=80, blank=True)
+    form_label = models.CharField(max_length=80, blank=True)
+    item_date = models.DateField(null=True, blank=True)
+    first_seen_at = models.DateTimeField(default=timezone.now)
+    last_seen_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("company_id", "category", "-item_date", "-id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("company", "category", "url"),
+                name="unique_company_intelligence_item",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("company", "category", "item_date", "id")),
+            models.Index(fields=("company", "category")),
+        ]
+
+    def __str__(self):
+        return f"{self.company.ticker} {self.category} {self.title[:60]}"

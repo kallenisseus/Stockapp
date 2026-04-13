@@ -2,11 +2,10 @@
 
 from django.shortcuts import render
 from search.models import Company
-from stocks.services import converted_quote_for_company
+from stocks.services.market_quotes import converted_quote_for_company
 from users.models import UserWatchlist
 from users.services import (
     DEFAULT_WATCHLIST_SIZE,
-    ensure_watchlist_size,
     get_or_create_preferences,
 )
 
@@ -15,7 +14,6 @@ def home_view(request):
     target_currency = getattr(preference, "currency", "USD")
 
     if request.user.is_authenticated:
-        ensure_watchlist_size(request.user, target_size=DEFAULT_WATCHLIST_SIZE)
         watchlist = (
             UserWatchlist.objects.filter(user=request.user)
             .select_related("company")

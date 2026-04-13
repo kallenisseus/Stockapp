@@ -1,0 +1,21 @@
+{% if results %}
+<div class="list-group shadow-sm">
+    {% for company in results %}
+    <button
+        type="button"
+        class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+        data-watchlist-suggestion
+        data-ticker="{{ company.ticker }}"
+    >
+        <span>
+            <strong>{{ company.ticker }}</strong> - {{ company.name }}
+        </span>
+        <span class="badge bg-secondary">{{ company.sector }}</span>
+    </button>
+    {% endfor %}
+</div>
+{% elif query %}
+<div class="alert alert-info mb-0 py-2">
+    No results for "{{ query }}"
+</div>
+{% endif %}

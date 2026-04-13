@@ -13,17 +13,20 @@
           <div class="alert alert-secondary small" role="alert">
             {% trans "Development demo account:" %} <strong>Admin / Admin</strong>
           </div>
-          <form method="POST" action="{% url 'account_login' %}">
+          <form method="POST" action="{% url 'account_login' %}" data-login-form>
             {% csrf_token %}
+            {% if redirect_field_value %}
+              <input type="hidden" name="{{ redirect_field_name }}" value="{{ redirect_field_value }}">
+            {% endif %}
             
             <div class="mb-3">
               <label for="id_login" class="form-label">Username or Email</label>
-              <input type="text" name="login" class="form-control" id="id_login" required>
+              <input type="text" name="login" class="form-control" id="id_login" autocomplete="username" required>
             </div>
             
             <div class="mb-3">
               <label for="id_password" class="form-label">Password</label>
-              <input type="password" name="password" class="form-control" id="id_password" required>
+              <input type="password" name="password" class="form-control" id="id_password" autocomplete="current-password" required>
             </div>
             
             <div class="mb-3 form-check">
@@ -31,7 +34,7 @@
               <label class="form-check-label" for="id_remember">Remember me</label>
             </div>
             
-            <button type="submit" class="btn btn-primary w-100">Sign In</button>
+            <button type="submit" class="btn btn-primary w-100" data-login-submit>Sign In</button>
             
             <div class="text-center mt-3">
               <a href="{% url 'account_reset_password' %}" class="text-muted small">Forgot Password</a>
@@ -42,4 +45,26 @@
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const loginForm = document.querySelector("[data-login-form]");
+    if (!loginForm) {
+      return;
+    }
+
+    loginForm.addEventListener("submit", () => {
+      const submitButton = loginForm.querySelector("[data-login-submit]");
+      if (!submitButton || submitButton.disabled) {
+        return;
+      }
+
+      submitButton.disabled = true;
+      submitButton.setAttribute("aria-disabled", "true");
+      submitButton.textContent = "{% trans 'Signing In...' %}";
+    });
+  });
+</script>
 {% endblock %}

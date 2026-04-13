@@ -1,6 +1,6 @@
 from django.utils import translation
 
-from .services import ensure_demo_admin_user, get_or_create_preferences
+from .services import ensure_demo_admin_user, get_effective_preferences
 
 
 class UserPreferenceMiddleware:
@@ -13,7 +13,7 @@ class UserPreferenceMiddleware:
 
     def __call__(self, request):
         ensure_demo_admin_user()
-        preference = get_or_create_preferences(getattr(request, "user", None))
+        preference = get_effective_preferences(request)
         language = getattr(preference, "language", "en")
         currency = getattr(preference, "currency", "USD")
 

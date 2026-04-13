@@ -2,57 +2,191 @@
 {% load static %}
 {% load i18n %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'stocks/css/pages/stock_detail.css' %}">
+{% endblock %}
+
 {% block content %}
-<div class="row">
-    <div class="col-lg-8 d-flex flex-column">
-        <div class="card mb-4">
+<div class="row g-4">
+    <div class="col-xl-7 d-flex flex-column">
+        <div class="card stock-chart-card mb-1">
             <div class="card-body">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h5 class="mb-0">{{ company.name }} ({{ company.ticker }})</h5>
-                    <span class="badge bg-secondary">{% trans "Currency" %}: {{ selected_currency }}</span>
+                <div class="stock-chart-header mb-0">
+                    <div class="stock-chart-heading">
+                        <div class="stock-chart-title-row">
+                            <h3 class="stock-chart-title h4">{{ company.name }} <span class="text-muted">({{ company.ticker }})</span></h3>
+                            <div id="period-change" class="stock-chart-change stock-chart-change--loading"></div>
+                        </div>
+                    </div>
+                    <div class="stock-chart-actions">
+                        <div class="stock-chart-meta">
+                            {% include 'global/currency_switcher.html' with currency_switcher_classes='currency-switcher--chart' %}
+                        </div>
+                    </div>
                 </div>
-                <div id="period-change" class="fw-bold fs-5 mb-3"></div>
-                <div class="chart-container" style="height: 400px;">
-                    <canvas id="priceChart"></canvas>
-                </div>
-                <div class="d-flex justify-content-center mt-2">
-                    <button class="btn btn-outline-primary btn-xs mx-1" data-period="1d">1D</button>
-                    <button class="btn btn-outline-primary btn-xs mx-1" data-period="1w">1W</button>
-                    <button class="btn btn-outline-primary btn-xs mx-1" data-period="1mo">1M</button>
-                    <button class="btn btn-outline-primary btn-xs mx-1" data-period="1y">1Y</button>
-                    <button class="btn btn-outline-primary btn-xs mx-1" data-period="5y">5Y</button>
+
+                <div class="chart-panel">
+                    <div class="chart-shell">
+                        <div id="chart-loading" class="chart-loading" aria-live="polite">
+                            <div class="skeleton-line skeleton-line--lg"></div>
+                            <div class="skeleton-line skeleton-line--md"></div>
+                            <div class="skeleton-line skeleton-line--sm"></div>
+                        </div>
+                        <div class="chart-shell__price">
+                            <canvas id="priceChart"></canvas>
+                        </div>
+                        <div class="chart-shell__volume">
+                            <canvas id="volumeChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="chart-periods d-flex flex-wrap justify-content-center mt-3">
+                        <button class="btn btn-outline-primary btn-xs" data-period="1d" disabled>1D</button>
+                        <button class="btn btn-outline-primary btn-xs" data-period="1w" disabled>1W</button>
+                        <button class="btn btn-outline-primary btn-xs" data-period="1mo" disabled>1M</button>
+                        <button class="btn btn-outline-primary btn-xs" data-period="1y" disabled>1Y</button>
+                        <button class="btn btn-xs active btn-primary" data-period="5y" disabled>5Y</button>
+                    </div>
                 </div>
             </div>
         </div>
 
         <div class="card flex-shrink-0">
-            <div class="card-header bg-dark text-white">AI Chat</div>
+            <div class="card-header bg-dark text-white">{% trans "AI Chat" %}</div>
             <div class="card-body">
-                <p class="mb-0">{% trans "Chat content goes here." %}</p>
+                <p class="mb-0">{% trans "AI commentary can be added here once the company-specific chat flow is implemented." %}</p>
             </div>
         </div>
     </div>
 
-    <div class="col-lg-4 d-flex">
-        <div class="card w-100 flex-grow-1">
-            <div class="card-header navbar-custom mb-4 text-white">
-                {% trans "News Regarding" %} - {{ company.name }} ({{ company.ticker }})
+    <div class="col-xl-5 d-flex">
+        <div class="stock-side-stack">
+            <div class="card stock-values-card">
+                <div class="card-header navbar-custom text-white d-flex justify-content-between align-items-center gap-2">
+                    <span>{% trans "Values" %}</span>
+                    <a
+                        id="intelligence-website-link"
+                        href="{{ company_intelligence.website|default:'#' }}"
+                        target="_blank"
+                        rel="noopener"
+                        class="intelligence-link{% if not company_intelligence.website %} d-none{% endif %}"
+                    >
+                        {% trans "Official site" %}
+                    </a>
+                </div>
+                <div class="card-body">
+                    <div class="metrics-panel">
+                        <div class="metrics-panel__header">
+                            <h6 class="intelligence-section-title mb-0">{% trans "Key Metrics" %}</h6>
+                            <div class="metric-selector">
+                                <select id="metric-range-select" class="form-select form-select-sm">
+                                    <option value="today">{% trans "Today" %}</option>
+                                    <option value="yesterday">{% trans "Yesterday" %}</option>
+                                    <option value="week">{% trans "One week ago" %}</option>
+                                    <option value="month">{% trans "One month ago" %}</option>
+                                    <option value="year">{% trans "One year ago" %}</option>
+                                    <option value="date">{% trans "Date" %}</option>
+                                </select>
+                                <input id="metric-date-input" type="date" class="form-control form-control-sm mt-2 metric-selector__date is-hidden">
+                            </div>
+                        </div>
+
+                        <p id="metric-status" class="metric-status is-hidden"></p>
+                        <div id="metric-loading" class="metric-loading">
+                            <div class="metric-loading__grid">
+                                <span class="metric-loading__card"></span>
+                                <span class="metric-loading__card"></span>
+                                <span class="metric-loading__card"></span>
+                                <span class="metric-loading__card"></span>
+                            </div>
+                        </div>
+
+                        <div id="metric-grid" class="metric-grid{% if not company_intelligence.metrics %} is-hidden{% endif %}">
+                            {% for metric in company_intelligence.metrics %}
+                                <div class="metric-card">
+                                    <span class="metric-label">{{ metric.label }}</span>
+                                    <span class="metric-value">{{ metric.value }}</span>
+                                </div>
+                            {% endfor %}
+                        </div>
+
+                        <p id="metric-empty" class="signal-empty mb-0 metric-empty is-hidden">
+                            {% trans "No market metrics were available for this company yet." %}
+                        </p>
+                    </div>
+                </div>
             </div>
-            <div class="card-body overflow-auto">
-                <div class="mb-3 p-2 border-bottom">
-                    <h6><a href="#" class="text-decoration-none">{% trans "Company beats earnings expectations" %}</a></h6>
-                    <small class="text-muted">Bloomberg - 2h ago - <span class="badge bg-success">{% trans "Stock" %}</span></small>
-                    <p class="mb-1">{% trans "Shares rose after reporting quarterly earnings above forecasts." %}</p>
+
+            <div class="card stock-feed-card flex-grow-1">
+                <div class="card-header navbar-custom text-white">
+                    <span>{% trans "News And Filings" %}</span>
                 </div>
-                <div class="mb-3 p-2 border-bottom">
-                    <h6><a href="#" class="text-decoration-none">{% trans "Federal Reserve signals rate pause" %}</a></h6>
-                    <small class="text-muted">Reuters - 4h ago - <span class="badge bg-info">{% trans "Market" %}</span></small>
-                    <p class="mb-1">{% trans "Rate guidance affected broad market sentiment during the session." %}</p>
-                </div>
-                <div class="mb-3 p-2">
-                    <h6><a href="#" class="text-decoration-none">{% trans "Energy sector reacts to regulation" %}</a></h6>
-                    <small class="text-muted">Financial Times - 6h ago - <span class="badge bg-warning">{% trans "Regulation" %}</span></small>
-                    <p class="mb-1">{% trans "New climate policy may alter investment strategies in the sector." %}</p>
+                <div class="card-body intelligence-body overflow-auto">
+                    <details class="signal-group" id="reports-group" open>
+                        <summary>
+                            <span class="signal-group__title">{% trans "Reports Filings" %}</span>
+                            <span class="signal-group__meta">
+                                <span class="signal-group__chevron" aria-hidden="true">&#9662;</span>
+                            </span>
+                        </summary>
+                        <div id="reports-scroll" class="signal-group__content">
+                            <div id="reports-loading" class="signal-loading">
+                                <span class="signal-loading__line signal-loading__line--lg"></span>
+                                <span class="signal-loading__line signal-loading__line--md"></span>
+                                <span class="signal-loading__line signal-loading__line--sm"></span>
+                            </div>
+                            <div id="reports-content" class="is-hidden"></div>
+                            <div id="reports-pagination-loading" class="signal-loading signal-loading--inline is-hidden">
+                                <span class="signal-loading__line signal-loading__line--sm"></span>
+                            </div>
+                            <p id="reports-pagination-end" class="signal-footer is-hidden">{% trans "No more items." %}</p>
+                            <p id="reports-pagination-error" class="signal-footer signal-footer--error is-hidden">{% trans "Could not load more items right now." %}</p>
+                        </div>
+                    </details>
+
+                    <details class="signal-group" id="news-group" open>
+                        <summary>
+                            <span class="signal-group__title">{% trans "News" %}</span>
+                            <span class="signal-group__meta">
+                                <span class="signal-group__chevron" aria-hidden="true">&#9662;</span>
+                            </span>
+                        </summary>
+                        <div id="news-scroll" class="signal-group__content">
+                            <div id="news-loading" class="signal-loading">
+                                <span class="signal-loading__line signal-loading__line--lg"></span>
+                                <span class="signal-loading__line signal-loading__line--md"></span>
+                                <span class="signal-loading__line signal-loading__line--sm"></span>
+                            </div>
+                            <div id="news-content" class="is-hidden"></div>
+                            <div id="news-pagination-loading" class="signal-loading signal-loading--inline is-hidden">
+                                <span class="signal-loading__line signal-loading__line--sm"></span>
+                            </div>
+                            <p id="news-pagination-end" class="signal-footer is-hidden">{% trans "No more items." %}</p>
+                            <p id="news-pagination-error" class="signal-footer signal-footer--error is-hidden">{% trans "Could not load more items right now." %}</p>
+                        </div>
+                    </details>
+
+                    <details class="signal-group" id="insider-group" open>
+                        <summary>
+                            <span class="signal-group__title">{% trans "Insider Trades" %}</span>
+                            <span class="signal-group__meta">
+                                <span class="signal-group__chevron" aria-hidden="true">&#9662;</span>
+                            </span>
+                        </summary>
+                        <div id="insider-scroll" class="signal-group__content">
+                            <div id="insider-loading" class="signal-loading">
+                                <span class="signal-loading__line signal-loading__line--lg"></span>
+                                <span class="signal-loading__line signal-loading__line--md"></span>
+                                <span class="signal-loading__line signal-loading__line--sm"></span>
+                            </div>
+                            <div id="insider-content" class="is-hidden"></div>
+                            <div id="insider-pagination-loading" class="signal-loading signal-loading--inline is-hidden">
+                                <span class="signal-loading__line signal-loading__line--sm"></span>
+                            </div>
+                            <p id="insider-pagination-end" class="signal-footer is-hidden">{% trans "No more items." %}</p>
+                            <p id="insider-pagination-error" class="signal-footer signal-footer--error is-hidden">{% trans "Could not load more items right now." %}</p>
+                        </div>
+                    </details>
                 </div>
             </div>
         </div>
@@ -63,238 +197,22 @@
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/luxon@3.4.4/build/global/luxon.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1.3.1/dist/chartjs-adapter-luxon.umd.js"></script>
-
-<script>
-    let allData = {};
-    const selectedCurrency = "{{ selected_currency }}";
-    const companyTicker = "{{ company.ticker }}";
-
-    try {
-        allData = {{ all_data_json | safe }};
-        if (typeof allData !== "object" || allData === null) {
-            throw new Error("Invalid all_data format");
-        }
-    } catch (err) {
-        console.error("Error parsing all_data:", err);
-        allData = {};
-    }
-
-    const priceFormatter = new Intl.NumberFormat(undefined, {
-        style: "currency",
-        currency: selectedCurrency,
-        maximumFractionDigits: 2,
-    });
-
-    const formatPrice = (value) => {
-        if (typeof value !== "number" || Number.isNaN(value)) {
-            return "-";
-        }
-        return priceFormatter.format(value);
-    };
-
-    const toPoint = (item) => {
-        const x = luxon.DateTime.fromISO(item.date).toMillis();
-        return {
-            x,
-            o: Number(item.open),
-            h: Number(item.high),
-            l: Number(item.low),
-            c: Number(item.close)
-        };
-    };
-
-    const convertDataset = (data) => {
-        const points = data.map(toPoint).filter(d =>
-            Number.isFinite(d.o) && Number.isFinite(d.h) && Number.isFinite(d.l) && Number.isFinite(d.c)
-        );
-
-        return {
-            wicks: points.map(p => {
-                const minWickHeight = 0.1;
-                const wickHigh = Math.max(p.h, p.l + minWickHeight);
-                const wickLow = Math.min(p.l, p.h - minWickHeight);
-                return { x: p.x, y: [wickLow, wickHigh], ...p };
-            }),
-            bodies: points.map(p => {
-                const minBodyHeight = 0.1;
-                const bodyTop = p.o === p.c ? p.o + minBodyHeight / 2 : Math.max(p.o, p.c);
-                const bodyBottom = p.o === p.c ? p.c - minBodyHeight / 2 : Math.min(p.o, p.c);
-                return { x: p.x, y: [bodyBottom, bodyTop], ...p };
-            })
-        };
-    };
-
-    const updatePeriodChange = (period) => {
-        const periodData = allData[period] || {};
-        const changePrice = periodData.change_price || 0;
-        const changePercent = periodData.change_percent || 0;
-
-        const el = document.getElementById("period-change");
-        const arrow = changePrice >= 0 ? "^" : "v";
-        const sign = changePrice >= 0 ? "+" : "";
-
-        el.innerHTML = `Change: <span style="color: ${changePrice >= 0 ? "#26a69a" : "#ef5350"}">
-                            ${arrow} ${sign}${formatPrice(changePrice)} (${changePercent.toFixed(2)}%)
-                        </span>`;
-    };
-
-    const getCustomTicks = (period) => {
-        const periodData = allData[period] || {};
-        const tickers = periodData.tickers || [];
-        return tickers.map((ticker) => ({
-            value: ticker.ts,
-            label: ticker.label,
-        }));
-    };
-
-    const ctx = document.getElementById("priceChart").getContext("2d");
-    let chart;
-
-    function initializeChart() {
-        const initialPeriod = "1y";
-        const initialData = allData[initialPeriod] || {};
-        const ohlcData = initialData.ohlc || [];
-        const customTicks = getCustomTicks(initialPeriod);
-
-        chart = new Chart(ctx, {
-            data: {
-                datasets: [
-                    {
-                        label: `${companyTicker} High/Low`,
-                        type: "bar",
-                        data: convertDataset(ohlcData).wicks,
-                        borderSkipped: false,
-                        borderWidth: 1,
-                        barPercentage: 1.0,
-                        categoryPercentage: 1.0,
-                        backgroundColor: (ctx) => (ctx.raw.c >= ctx.raw.o ? "#26a69a" : "#ef5350"),
-                    },
-                    {
-                        label: `${companyTicker} Open/Close`,
-                        type: "bar",
-                        data: convertDataset(ohlcData).bodies,
-                        borderSkipped: false,
-                        borderWidth: 1,
-                        barPercentage: 1.0,
-                        categoryPercentage: 1.0,
-                        backgroundColor: (ctx) => (ctx.raw.c >= ctx.raw.o ? "#26a69a80" : "#ef535080"),
-                        borderColor: (ctx) => (ctx.raw.c >= ctx.raw.o ? "#26a69a" : "#ef5350"),
-                    }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                normalized: true,
-                parsing: { xAxisKey: "x", yAxisKey: "y" },
-                scales: {
-                    x: {
-                        type: "timeseries",
-                        adapters: { date: { zone: "Europe/Stockholm", locale: "sv-SE" } },
-                        grid: { display: false },
-                        offset: true,
-                        bounds: "data",
-                        ticks: {
-                            autoSkip: false,
-                            maxRotation: 90,
-                            minRotation: 90,
-                            callback: function(value) {
-                                const matchingTick = customTicks.find(tick => tick.value === value);
-                                return matchingTick ? matchingTick.label : "";
-                            },
-                            source: "data",
-                        }
-                    },
-                    y: {
-                        beginAtZero: false,
-                        title: { display: true, text: `Price (${selectedCurrency})` },
-                        grid: { display: true },
-                        ticks: {
-                            callback: function(value) {
-                                return formatPrice(Number(value));
-                            }
-                        }
-                    }
-                },
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        mode: "nearest",
-                        intersect: false,
-                        callbacks: {
-                            title: (items) => {
-                                const ts = items[0].parsed.x;
-                                return luxon.DateTime.fromMillis(ts, { zone: "utc" })
-                                    .setZone("Europe/Stockholm")
-                                    .toLocaleString(luxon.DateTime.DATETIME_MED);
-                            },
-                            label: (ctx) => {
-                                const r = ctx.raw;
-                                return [
-                                    `Open:  ${formatPrice(r.o)}`,
-                                    `High:  ${formatPrice(r.h)}`,
-                                    `Low:   ${formatPrice(r.l)}`,
-                                    `Close: ${formatPrice(r.c)}`
-                                ];
-                            }
-                        }
-                    }
-                },
-                datasets: {
-                    bar: { minBarLength: 2 }
-                }
-            }
-        });
-
-        updatePeriodChange(initialPeriod);
-    }
-
-    function updateChartForPeriod(period) {
-        const periodData = allData[period] || {};
-        const ohlcData = periodData.ohlc || [];
-        const customTicks = getCustomTicks(period);
-
-        const dataset = convertDataset(ohlcData);
-        chart.data.datasets[0].data = dataset.wicks;
-        chart.data.datasets[1].data = dataset.bodies;
-
-        chart.options.scales.x.ticks.callback = function(value) {
-            const matchingTick = customTicks.find(tick => tick.value === value);
-            return matchingTick ? matchingTick.label : "";
-        };
-
-        updatePeriodChange(period);
-        chart.update();
-    }
-
-    document.addEventListener("DOMContentLoaded", function() {
-        initializeChart();
-
-        const oneYearButton = document.querySelector('[data-period="1y"]');
-        if (oneYearButton) {
-            document.querySelectorAll("[data-period]").forEach((btn) => {
-                btn.classList.remove("active", "btn-primary");
-                btn.classList.add("btn-outline-primary");
-            });
-            oneYearButton.classList.add("active", "btn-primary");
-            oneYearButton.classList.remove("btn-outline-primary");
-        }
-
-        document.querySelectorAll("[data-period]").forEach((button) => {
-            button.addEventListener("click", function() {
-                const period = this.dataset.period;
-
-                document.querySelectorAll("[data-period]").forEach((btn) => {
-                    btn.classList.remove("active", "btn-primary");
-                    btn.classList.add("btn-outline-primary");
-                });
-                this.classList.add("active", "btn-primary");
-                this.classList.remove("btn-outline-primary");
-
-                updateChartForPeriod(period);
-            });
-        });
-    });
-</script>
+<div
+    id="stock-detail-page-config"
+    data-selected-currency="{{ selected_currency }}"
+    data-company-ticker="{{ company.ticker }}"
+    data-payload-url="{% url 'stocks:stock_detail_payload' company.ticker|urlencode %}"
+    data-background-payload-url="{% url 'stocks:stock_detail_background_payload' company.ticker|urlencode %}"
+    data-reports-page-url="{% url 'stocks:stock_detail_intelligence_page' company.ticker|urlencode 'reports' %}"
+    data-news-page-url="{% url 'stocks:stock_detail_intelligence_page' company.ticker|urlencode 'news' %}"
+    data-insider-page-url="{% url 'stocks:stock_detail_intelligence_page' company.ticker|urlencode 'insider' %}"
+    data-no-price-label="{% trans 'No price data' %}"
+    data-load-failed-label="{% trans 'Could not load stock data right now.' %}"
+    data-empty-news-label="{% trans 'No company news was found yet.' %}"
+    data-empty-insider-label="{% trans 'No insider trading filings were found for this company.' %}"
+    data-empty-reports-label="{% trans 'No quarterly, half-year, annual, or filing links were found yet.' %}"
+    data-no-more-items-label="{% trans 'No more items.' %}"
+    data-load-more-failed-label="{% trans 'Could not load more items right now.' %}"
+></div>
+<script src="{% static 'stocks/js/pages/stock_detail.js' %}"></script>
 {% endblock %}
