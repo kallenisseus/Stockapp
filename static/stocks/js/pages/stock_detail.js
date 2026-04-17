@@ -66,9 +66,7 @@
     const metricDateInput = document.getElementById("metric-date-input");
     const websiteLink = document.getElementById("intelligence-website-link");
     const chartCardElement = document.querySelector(".stock-chart-card");
-    const valuesCardElement = document.querySelector(".stock-values-card");
-    const sideStackElement = document.querySelector(".stock-side-stack");
-    const desktopLayoutQuery = window.matchMedia("(min-width: 1200px)");
+    const feedCardElement = document.querySelector(".stock-feed-card");
     const periodButtons = Array.from(document.querySelectorAll("[data-period]"));
     const priceChartCanvas = document.getElementById("priceChart");
     const volumeChartCanvas = document.getElementById("volumeChart");
@@ -113,7 +111,14 @@
     };
 
     const SECTION_PAGE_SIZE = 8;
+    const MAX_VISIBLE_SIGNAL_ITEMS = 4;
     const INTELLIGENCE_CATEGORIES = ["reports", "news", "insider"];
+    const FEED_CATEGORY_BY_GROUP_ID = {
+        "reports-group": "reports",
+        "news-group": "news",
+        "insider-group": "insider",
+    };
+    const FEED_GROUP_IDS = ["reports-group", "news-group", "insider-group"];
     const INTELLIGENCE_SECTION_CONFIG = {
         reports: {
             endpoint: reportsPageUrl,
@@ -187,6 +192,61 @@
         element.textContent = text;
     };
 
+    const getVisibleElementHeight = (element) => {
+        if (!element || element.classList.contains("is-hidden")) {
+            return 0;
+        }
+        const rect = element.getBoundingClientRect();
+        if (!rect.height) {
+            return 0;
+        }
+        const styles = window.getComputedStyle(element);
+        const marginTop = parseFloat(styles.marginTop || "0") || 0;
+        const marginBottom = parseFloat(styles.marginBottom || "0") || 0;
+        return rect.height + marginTop + marginBottom;
+    };
+
+    const syncSectionScrollViewport = (section) => {
+        if (!section || !section.scrollElement || !section.contentElement) {
+            return;
+        }
+
+        const list = section.contentElement.querySelector(".signal-list");
+        if (!list) {
+            section.scrollElement.style.maxHeight = "";
+            return;
+        }
+
+        const items = Array.from(list.querySelectorAll(".signal-item"));
+        if (!items.length) {
+            section.scrollElement.style.maxHeight = "";
+            return;
+        }
+
+        const visibleItems = items.slice(0, MAX_VISIBLE_SIGNAL_ITEMS);
+        const listStyles = window.getComputedStyle(list);
+        const rowGap = parseFloat(listStyles.rowGap || listStyles.gap || "0") || 0;
+        const itemHeights = visibleItems.reduce((total, item) => total + item.getBoundingClientRect().height, 0);
+        const gapsHeight = Math.max(0, visibleItems.length - 1) * rowGap;
+
+        const scrollStyles = window.getComputedStyle(section.scrollElement);
+        const paddingTop = parseFloat(scrollStyles.paddingTop || "0") || 0;
+        const paddingBottom = parseFloat(scrollStyles.paddingBottom || "0") || 0;
+
+        const footerHeight = getVisibleElementHeight(section.paginationLoadingElement)
+            + getVisibleElementHeight(section.paginationEndElement)
+            + getVisibleElementHeight(section.paginationErrorElement);
+
+        const targetHeight = Math.ceil(itemHeights + gapsHeight + paddingTop + paddingBottom + footerHeight);
+        section.scrollElement.style.maxHeight = `${targetHeight}px`;
+    };
+
+    const syncAllSectionScrollViewports = () => {
+        INTELLIGENCE_CATEGORIES.forEach((category) => {
+            syncSectionScrollViewport(intelligenceSections[category]);
+        });
+    };
+
     const setSectionPaginationUi = (section, { showLoading = false, showEnd = false, showError = false } = {}) => {
         if (section.paginationLoadingElement) {
             section.paginationLoadingElement.classList.toggle("is-hidden", !showLoading);
@@ -197,6 +257,7 @@
         if (section.paginationErrorElement) {
             section.paginationErrorElement.classList.toggle("is-hidden", !showError);
         }
+        syncSectionScrollViewport(section);
     };
 
     const renderSectionItems = (section) => {
@@ -207,11 +268,15 @@
         section.contentElement.classList.remove("is-hidden");
         if (!section.items.length) {
             section.contentElement.innerHTML = `<p class="signal-empty mb-0">${escapeHtml(section.emptyLabel)}</p>`;
+            syncSectionScrollViewport(section);
+            queueAlignment();
             return;
         }
 
         const rows = section.items.map(buildSignalItemHtml).join("");
         section.contentElement.innerHTML = `<div class="signal-list">${rows}</div>`;
+        syncSectionScrollViewport(section);
+        queueAlignment();
     };
 
     const appendSectionItems = (section, items, { replace = false } = {}) => {
@@ -367,6 +432,47 @@
         });
     };
 
+    const bindSignalGroupAccordion = () => {
+        const groups = FEED_GROUP_IDS
+            .map((groupId) => document.getElementById(groupId))
+            .filter(Boolean);
+
+        groups.forEach((group) => {
+            const summary = group.querySelector("summary");
+            if (!summary) {
+                return;
+            }
+            summary.addEventListener("click", () => {
+                window.setTimeout(() => {
+                    if (!group.open) {
+                        return;
+                    }
+
+                    groups.forEach((candidate) => {
+                        if (candidate !== group) {
+                            candidate.open = false;
+                        }
+                    });
+
+                    const category = FEED_CATEGORY_BY_GROUP_ID[group.id];
+                    if (category) {
+                        syncSectionScrollViewport(intelligenceSections[category]);
+                        maybeLoadMoreOnScroll(category);
+                    }
+                }, 0);
+            });
+        });
+    };
+
+    const collapseAllSignalGroups = () => {
+        FEED_GROUP_IDS.forEach((groupId) => {
+            const group = document.getElementById(groupId);
+            if (group) {
+                group.open = false;
+            }
+        });
+    };
+
     const renderIntelligence = async (payload) => {
         const intelligence = payload && typeof payload === "object" ? payload : {};
         const website = intelligence.website || "";
@@ -495,36 +601,21 @@
         renderMetricSnapshot(snapshot, targetDate.toISODate());
     };
 
-    const getStackGap = () => {
-        if (!sideStackElement) {
-            return 0;
-        }
-        const styles = window.getComputedStyle(sideStackElement);
-        return parseFloat(styles.rowGap || styles.gap || "0") || 0;
-    };
-
-    const alignFeedCardWithAiChat = () => {
-        if (!chartCardElement || !valuesCardElement) {
+    const alignPrimaryPanels = () => {
+        if (!chartCardElement || !feedCardElement) {
             return;
         }
 
-        if (!desktopLayoutQuery.matches) {
-            valuesCardElement.style.minHeight = "";
-            return;
-        }
-
-        const chartStyles = window.getComputedStyle(chartCardElement);
-        const chartMarginBottom = parseFloat(chartStyles.marginBottom || "0") || 0;
-        const targetHeight = Math.max(
-            0,
-            chartCardElement.getBoundingClientRect().height + chartMarginBottom - getStackGap(),
-        );
-        valuesCardElement.style.minHeight = `${targetHeight}px`;
+        chartCardElement.style.height = "";
+        chartCardElement.style.minHeight = "";
+        feedCardElement.style.height = "";
+        feedCardElement.style.minHeight = "";
+        syncAllSectionScrollViewports();
     };
 
     const queueAlignment = () => {
         window.clearTimeout(alignCardsTimerId);
-        alignCardsTimerId = window.setTimeout(alignFeedCardWithAiChat, 80);
+        alignCardsTimerId = window.setTimeout(alignPrimaryPanels, 80);
     };
 
     const formatPrice = (value) => {
@@ -756,11 +847,38 @@
             tooltip: {
                 mode: "nearest",
                 intersect: false,
-                filter: (tooltipItem) => tooltipItem.datasetIndex === 1,
+                filter: (tooltipItem) => {
+                    const dataset = tooltipItem?.chart?.data?.datasets?.[tooltipItem.datasetIndex];
+                    return tooltipItem.datasetIndex === 1 || Boolean(dataset?.isPaperMarker);
+                },
                 callbacks: {
-                    title: (items) => formatTooltipDate(items[0].raw.point.date),
+                    title: (items) => {
+                        const first = items?.[0];
+                        if (!first?.raw) {
+                            return "";
+                        }
+                        if (first?.dataset?.isPaperMarker) {
+                            return formatTooltipDate(first.raw?.marker?.executed_at || "");
+                        }
+                        return formatTooltipDate(first.raw?.point?.date || "");
+                    },
                     label: (context) => {
-                        const point = context.raw.point;
+                        if (context.dataset?.isPaperMarker) {
+                            const marker = context.raw?.marker;
+                            if (!marker) {
+                                return [];
+                            }
+                            const direction = marker.transaction_type === "BUY" ? "Buy" : "Sell";
+                            return [
+                                `${direction} ${marker.quantity} shares`,
+                                `Price: ${formatPrice(marker.price_per_share)}`,
+                                `Total: ${formatPrice(marker.total_amount)}`,
+                            ];
+                        }
+                        const point = context.raw?.point;
+                        if (!point) {
+                            return [];
+                        }
                         return [
                             `Open:  ${formatPrice(point.o)}`,
                             `High:  ${formatPrice(point.h)}`,
@@ -824,8 +942,8 @@
                 mode: "nearest",
                 intersect: false,
                 callbacks: {
-                    title: (items) => formatTooltipDate(items[0].raw.point.date),
-                    label: (context) => `Volume: ${formatVolume(Number(context.raw.point.v))}`,
+                    title: (items) => formatTooltipDate(items?.[0]?.raw?.point?.date || ""),
+                    label: (context) => `Volume: ${formatVolume(Number(context?.raw?.point?.v))}`,
                 },
             },
         },
@@ -890,6 +1008,10 @@
         return Boolean(dataset && Array.isArray(dataset.ohlc) && dataset.ohlc.length);
     };
 
+    const getFirstAvailablePeriod = () => (
+        PERIOD_RENDER_ORDER.find((period) => hasPeriodData(period)) || null
+    );
+
     const updatePeriodButtonStates = () => {
         periodButtons.forEach((button) => {
             const period = button.dataset.period;
@@ -897,19 +1019,17 @@
             const showLoading = isBackgroundLoading && SHORT_PERIODS.has(period) && !hasData;
             const unavailable = hasBackgroundLoaded && !isBackgroundLoading && !hasData;
 
-            button.disabled = false;
+            button.disabled = showLoading || unavailable;
+            button.classList.toggle("d-none", unavailable);
             button.classList.toggle("period-loading", showLoading);
             button.classList.toggle("period-unavailable", unavailable);
             button.setAttribute("aria-busy", showLoading ? "true" : "false");
         });
     };
 
-    const resolveRenderablePeriod = (preferredPeriod = DEFAULT_PERIOD) => {
-        if (hasPeriodData(preferredPeriod)) {
-            return preferredPeriod;
-        }
-        return PERIOD_RENDER_ORDER.find((period) => hasPeriodData(period)) || null;
-    };
+    const resolveRenderablePeriod = (preferredPeriod = DEFAULT_PERIOD) => (
+        hasPeriodData(preferredPeriod) ? preferredPeriod : getFirstAvailablePeriod()
+    );
 
     const setActivePeriodButton = (period) => {
         periodButtons.forEach((candidate) => {
@@ -945,6 +1065,7 @@
     const renderPeriod = (period) => {
         activePeriod = period;
         const state = buildChartState(period);
+        const periodData = allData[period] || {};
 
         if (!priceChart) {
             priceChart = new Chart(priceChartContext, {
@@ -977,6 +1098,13 @@
         }
 
         updatePeriodChange(period);
+        window.dispatchEvent(new CustomEvent("stock:price-chart-rendered", {
+            detail: {
+                period,
+                ohlc: Array.isArray(periodData.ohlc) ? periodData.ohlc : [],
+                chart: priceChart,
+            },
+        }));
     };
 
     const showMetricLoadFailure = () => {
@@ -1002,9 +1130,9 @@
         setActivePeriodButton(periodToRender);
         renderPeriod(periodToRender);
         hideChartLoading();
-        alignFeedCardWithAiChat();
-        window.requestAnimationFrame(alignFeedCardWithAiChat);
-        window.setTimeout(alignFeedCardWithAiChat, 180);
+        alignPrimaryPanels();
+        window.requestAnimationFrame(alignPrimaryPanels);
+        window.setTimeout(alignPrimaryPanels, 180);
     };
 
     const applyMetricPayload = (historyRows) => {
@@ -1130,8 +1258,10 @@
     };
 
     document.addEventListener("DOMContentLoaded", () => {
+        collapseAllSignalGroups();
         initializeIntelligenceSections();
         bindSectionScrollListeners();
+        bindSignalGroupAccordion();
         setPeriodButtonsDisabled(false);
         periodButtons.forEach((button) => {
             button.dataset.baseLabel = button.textContent.trim();
@@ -1141,6 +1271,9 @@
         periodButtons.forEach((button) => {
             button.addEventListener("click", function() {
                 const period = this.dataset.period;
+                if (this.classList.contains("d-none") || this.disabled) {
+                    return;
+                }
                 if (!hasPeriodData(period)) {
                     activePeriod = period;
                     setActivePeriodButton(period);

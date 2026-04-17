@@ -2,6 +2,39 @@
     position: relative;
 }
 
+.user-overview-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    align-items: center;
+}
+
+.user-overview-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    padding: 0.35rem 0.55rem;
+    border: 1px solid rgba(18, 62, 85, 0.1);
+    border-radius: 0.55rem;
+    background: rgba(248, 251, 253, 0.9);
+    min-width: 0;
+    flex: 0 0 auto;
+}
+
+.user-overview-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #6a7f8d;
+    white-space: nowrap;
+}
+
+.user-overview-value {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #123e55;
+    white-space: nowrap;
+}
+
 .watchlist-suggestions {
     position: absolute;
     top: calc(100% + 0.35rem);

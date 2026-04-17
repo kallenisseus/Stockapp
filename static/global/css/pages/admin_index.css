@@ -1,0 +1,17 @@
+.admin-row-dashboard #content-main {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0.8rem;
+    align-items: stretch;
+    overflow-x: auto;
+    padding-bottom: 0.35rem;
+}
+
+.admin-row-dashboard #content-main > .module {
+    flex: 0 0 min(28rem, 86vw);
+    margin-bottom: 0;
+}
+
+.admin-row-dashboard #content-main > .module table {
+    height: 100%;
+}

@@ -2,8 +2,13 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.test import TestCase
 from django.test import SimpleTestCase
+from django.urls import reverse
+from django.utils import timezone
 
+from news.global_intelligence.fetcher import refresh_global_intelligence_if_stale
+from news.models import GlobalIntelligenceItem
 from .services import (
     _company_names_match,
     _extract_page_items,
@@ -169,3 +174,88 @@ class SwedishInsiderSourceTests(SimpleTestCase):
         self.assertIn("Jens Von Bahr", payload[0]["title"])
         self.assertIn("Pantsättning", payload[0]["title"])
         self.assertTrue(payload[0]["url"].startswith("https://marknadssok.fi.se/"))
+
+
+class GlobalIntelligencePageTests(TestCase):
+    def test_global_intelligence_endpoint_orders_newest_first_with_cursor(self):
+        GlobalIntelligenceItem.objects.create(
+            category=GlobalIntelligenceItem.CATEGORY_MARKET,
+            title="Oldest",
+            url="https://example.com/oldest",
+            source="Reuters",
+            item_date="2026-04-01",
+        )
+        GlobalIntelligenceItem.objects.create(
+            category=GlobalIntelligenceItem.CATEGORY_MARKET,
+            title="Middle",
+            url="https://example.com/middle",
+            source="Reuters",
+            item_date="2026-04-05",
+        )
+        GlobalIntelligenceItem.objects.create(
+            category=GlobalIntelligenceItem.CATEGORY_MARKET,
+            title="Newest",
+            url="https://example.com/newest",
+            source="Reuters",
+            item_date="2026-04-10",
+        )
+
+        first = self.client.get(reverse("global_intelligence_page"), {"limit": 2})
+        self.assertEqual(first.status_code, 200)
+        first_payload = first.json()
+        first_titles = [item["title"] for item in first_payload["items"]]
+        self.assertEqual(first_titles, ["Newest", "Middle"])
+        self.assertTrue(first_payload["has_more"])
+        self.assertTrue(first_payload["next_cursor"])
+
+        second = self.client.get(
+            reverse("global_intelligence_page"),
+            {"limit": 2, "cursor": first_payload["next_cursor"]},
+        )
+        self.assertEqual(second.status_code, 200)
+        second_payload = second.json()
+        second_titles = [item["title"] for item in second_payload["items"]]
+        self.assertEqual(second_titles, ["Oldest"])
+        self.assertFalse(second_payload["has_more"])
+
+
+class GlobalIntelligenceRefreshTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_refresh_if_stale_skips_network_when_recent_data_exists(self):
+        item = GlobalIntelligenceItem.objects.create(
+            category=GlobalIntelligenceItem.CATEGORY_MACRO,
+            title="Recent macro item",
+            url="https://example.com/recent-macro",
+            source="ECB",
+            item_date="2026-04-10",
+        )
+        item.last_seen_at = timezone.now()
+        item.save(update_fields=["last_seen_at"])
+
+        with patch("news.global_intelligence.fetcher.refresh_global_intelligence") as refresh_mock:
+            result = refresh_global_intelligence_if_stale()
+
+        self.assertFalse(result["refreshed"])
+        self.assertEqual(result["reason"], "fresh")
+        refresh_mock.assert_not_called()
+
+    def test_refresh_if_stale_force_true_bypasses_staleness_check(self):
+        item = GlobalIntelligenceItem.objects.create(
+            category=GlobalIntelligenceItem.CATEGORY_MARKET,
+            title="Recent market item",
+            url="https://example.com/recent-market",
+            source="DI",
+            item_date="2026-04-10",
+        )
+        item.last_seen_at = timezone.now()
+        item.save(update_fields=["last_seen_at"])
+
+        with patch("news.global_intelligence.fetcher.refresh_global_intelligence", return_value=5) as refresh_mock:
+            result = refresh_global_intelligence_if_stale(force=True)
+
+        self.assertTrue(result["refreshed"])
+        self.assertEqual(result["reason"], "updated")
+        self.assertEqual(result["updated_rows"], 5)
+        refresh_mock.assert_called_once()

@@ -8,7 +8,7 @@ from stockapp.currency import normalize_target_currency
 
 from .models import UserPreference, UserWatchlist
 
-DEFAULT_WATCHLIST_SIZE = 10
+DEFAULT_WATCHLIST_SIZE = 9
 DEMO_USERNAME = "Admin"
 DEMO_PASSWORD = "Admin"
 SESSION_CURRENCY_KEY = "preferred_currency"

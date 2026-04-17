@@ -5,9 +5,13 @@
 
 {% block title %}Home - StockApp{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'home/css/pages/home.css' %}">
+{% endblock %}
 
 {% block content %}
 
+{% if not user.is_authenticated %}
 <div class="row justify-content-center mb-4">
     <div class="col-md-8">
         <div class="alert alert-info">
@@ -21,54 +25,148 @@
         </div>
     </div>
 </div>
-<div class="container py-5">
-    <section class="mb-5 home-stocks-section">
-        <h3 class="fw-bold mb-4 text-center">
-            {% if user.is_authenticated %}
-                {% trans "Your Stocks" %}
-            {% else %}
-                {% trans "Here you will see Your Stocks" %}
-            {% endif %}
-        </h3>
-        <div class="home-currency-switcher-dock">
-            {% include 'global/currency_switcher.html' with currency_switcher_classes='currency-switcher--home' %}
-        </div>
-        <div class="row g-4">
-            {% for stock in stocks %}
-            <div class="col-6 col-lg-4">
-                <a class="text-decoration-none text-reset" href="{% url 'stocks:stock_detail' stock.company.ticker|urlencode %}">
-                    <article class="card article-card introduction-border h-100">
-                        <div class="card-body d-flex flex-column">
-                            <div class="d-flex justify-content-between align-items-start mb-2">
-                                <h6 class="fw-semibold mb-0">{{ stock.company.ticker }}</h6>
-                                {% if stock.quote %}
-                                <span class="badge {% if stock.quote.change_price >= 0 %}bg-success{% else %}bg-danger{% endif %}">
-                                    {% if stock.quote.change_price >= 0 %}+{% endif %}{{ stock.quote.change_percent }}%
-                                </span>
-                                {% endif %}
-                            </div>
-                            <p class="small mb-2">{{ stock.company.name }}</p>
-                            <p class="small flex-grow-1 mb-2">{% trans "Sector" %}: {{ stock.company.sector }}</p>
-                            {% if stock.quote %}
-                            <p class="small fw-semibold mb-1">{{ stock.quote.current_price|money:selected_currency }}</p>
-                            <p class="small text-muted mb-1">{% trans "Currency" %}: {{ selected_currency }}</p>
+{% endif %}
+<div class="container-fluid py-4 home-page-shell">
+    <div class="home-main-layout">
+        <section class="home-left-panel">
+            <div class="home-left-grid">
+                <article class="card home-stocks-card">
+                    <div class="card-header navbar-custom text-white d-flex justify-content-between align-items-center gap-2">
+                        <span>
+                            {% if user.is_authenticated %}
+                                {% trans "Your Stocks" %}
                             {% else %}
-                            <p class="small text-muted mb-1">{% trans "Price unavailable right now." %}</p>
+                                {% trans "Here you will see Your Stocks" %}
                             {% endif %}
-                            <p class="small text-muted mb-0">{{ stock.company.market }} | {{ stock.company.country }}</p>
+                        </span>
+                        <div class="home-currency-switcher-dock">
+                            {% include 'global/currency_switcher.html' with currency_switcher_classes='currency-switcher--home' %}
                         </div>
-                    </article>
-                </a>
+                    </div>
+                    <div class="card-body home-stocks-body">
+                        <div class="row g-3">
+                            {% for stock in stocks %}
+                            <div class="col-6 col-xl-4">
+                                <a class="text-decoration-none text-reset" href="{% url 'stocks:stock_detail' stock.company.ticker|urlencode %}">
+                                    <article class="card h-100 home-stock-item-card">
+                                        <div class="card-body d-flex flex-column">
+                                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                                <h6 class="fw-semibold mb-0">{{ stock.company.ticker }}</h6>
+                                                {% if stock.quote %}
+                                                <span class="badge {% if stock.quote.change_price >= 0 %}bg-success{% else %}bg-danger{% endif %}">
+                                                    {% if stock.quote.change_price >= 0 %}+{% endif %}{{ stock.quote.change_percent }}%
+                                                </span>
+                                                {% endif %}
+                                            </div>
+                                            <p class="small mb-2">{{ stock.company.name }}</p>
+                                            <p class="small flex-grow-1 mb-2">{% trans "Sector" %}: {{ stock.company.sector }}</p>
+                                            {% if stock.quote %}
+                                            <p class="small fw-semibold mb-1">{{ stock.quote.current_price|money:selected_currency }}</p>
+                                            <p class="small text-muted mb-1">{% trans "Currency" %}: {{ selected_currency }}</p>
+                                            {% else %}
+                                            <p class="small text-muted mb-1">{% trans "Price unavailable right now." %}</p>
+                                            {% endif %}
+                                            <p class="small text-muted mb-0">{{ stock.company.market }} | {{ stock.company.country }}</p>
+                                        </div>
+                                    </article>
+                                </a>
+                            </div>
+                            {% empty %}
+                            <div class="col-12">
+                                <div class="alert alert-warning mb-0">
+                                    {% trans "No companies found yet. Import data first with:" %}
+                                    <code>python manage.py import_companies</code>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </article>
+
+                <article class="card home-global-news-card">
+                    <div class="card-header navbar-custom text-white">
+                        <span>{% trans "Global News" %}</span>
+                    </div>
+                    <div class="card-body home-global-news-body">
+                        <div id="home-global-news-list" class="home-global-news-list">
+                            {% for item in global_news_items %}
+                            <a href="{{ item.url }}" target="_blank" rel="noopener" class="home-global-news-item">
+                                <div class="home-global-news-meta">
+                                    {% if item.source %}<span class="home-global-news-source">{{ item.source }}</span>{% endif %}
+                                    {% if item.date %}<span>{{ item.date }}</span>{% endif %}
+                                    {% if item.category %}<span>{{ item.category|upper }}</span>{% endif %}
+                                </div>
+                                <p class="home-global-news-title mb-1">{{ item.title }}</p>
+                                {% if item.impact_summary %}
+                                <p class="home-global-news-impact mb-0">{{ item.impact_summary }}</p>
+                                {% elif item.summary %}
+                                <p class="home-global-news-impact mb-0">{{ item.summary }}</p>
+                                {% endif %}
+                            </a>
+                            {% empty %}
+                            <p class="signal-empty mb-0">{% trans "No global news has been saved yet. Run fetch_global_intelligence to populate this section." %}</p>
+                            {% endfor %}
+                        </div>
+                        <div class="home-global-news-footer">
+                            <button
+                                id="home-global-news-more"
+                                type="button"
+                                class="btn btn-outline-primary btn-sm"
+                                data-label-default="{% trans 'Load more' %}"
+                                data-label-loading="{% trans 'Loading...' %}"
+                                {% if not global_news_has_more %}hidden{% endif %}
+                            >
+                                {% trans "Load more" %}
+                            </button>
+                        </div>
+                    </div>
+                </article>
             </div>
-            {% empty %}
-            <div class="col-12">
-                <div class="alert alert-warning mb-0">
-                    {% trans "No companies found yet. Import data first with:" %}
-                    <code>python manage.py import_companies</code>
+        </section>
+
+        <section class="home-ai-section">
+            <div class="card home-ai-card">
+                <div class="card-header home-ai-header d-flex justify-content-between align-items-center gap-2">
+                    <span>{% trans "Homepage AI Assistant" %}</span>
+                    <div class="home-ai-actions d-flex align-items-center gap-2">
+                        <button
+                            id="home-ai-prediction-button"
+                            type="button"
+                            class="btn btn-primary btn-sm"
+                            data-label-default="{% trans 'New prediction' %}"
+                            data-label-loading="{% trans 'Generating...' %}"
+                            {% if not user.is_authenticated %}disabled title="{% trans 'Sign in to generate paper portfolio predictions' %}"{% endif %}
+                        >
+                            {% trans "New prediction" %}
+                        </button>
+                        <span class="home-ai-badge">{% trans "Simulated" %}</span>
+                    </div>
+                </div>
+                <div class="card-body home-ai-card-body">
+                    <p class="text-muted small home-ai-disclaimer">{% trans "This is ai generated, do your own research." %}</p>
+                    <div id="home-ai-messages" class="stock-ai-messages home-ai-messages mb-2"></div>
+                    <form id="home-ai-form" class="home-ai-form">
+                        <div class="input-group input-group-sm">
+                            <input id="home-ai-input" type="text" class="form-control" placeholder="{% trans 'Ask about homepage stocks...' %}">
+                            <button class="btn btn-primary" type="submit">{% trans "Ask" %}</button>
+                        </div>
+                    </form>
                 </div>
             </div>
-            {% endfor %}
-        </div>
-    </section>
+        </section>
+    </div>
 </div>
+<div
+    id="home-ai-config"
+    class="d-none"
+    data-ask-url="{% url 'ask_home_ai' %}"
+    data-prediction-url="{% url 'ask_home_prediction' %}"
+    data-global-news-page-url="{% url 'global_intelligence_page' %}"
+    data-global-news-cursor="{{ global_news_next_cursor|default:'' }}"
+    data-global-news-has-more="{% if global_news_has_more %}true{% else %}false{% endif %}"
+></div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'home/js/pages/home_ai.js' %}"></script>
 {% endblock %}

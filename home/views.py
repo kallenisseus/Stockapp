@@ -1,6 +1,10 @@
-# StockP\stockapp\home\views.py
-
+import logging
 from django.shortcuts import render
+from news.global_intelligence import refresh_global_intelligence_if_stale
+from news.global_intelligence.storage import (
+    DEFAULT_GLOBAL_INTELLIGENCE_PAGE_SIZE,
+    fetch_global_intelligence_page,
+)
 from search.models import Company
 from stocks.services.market_quotes import converted_quote_for_company
 from users.models import UserWatchlist
@@ -9,9 +13,18 @@ from users.services import (
     get_or_create_preferences,
 )
 
+logger = logging.getLogger(__name__)
+
+
 def home_view(request):
+    """Render homepage stocks plus global intelligence and AI panel context."""
     preference = get_or_create_preferences(request.user)
     target_currency = getattr(preference, "currency", "USD")
+
+    try:
+        refresh_global_intelligence_if_stale()
+    except Exception as exc:
+        logger.warning("Global intelligence refresh failed on home view: %s", exc)
 
     if request.user.is_authenticated:
         watchlist = (
@@ -33,11 +46,18 @@ def home_view(request):
             }
         )
 
+    global_news_page = fetch_global_intelligence_page(
+        limit=DEFAULT_GLOBAL_INTELLIGENCE_PAGE_SIZE,
+    )
+
     return render(
         request,
         "home/home.html",
         {
             "stocks": stocks,
+            "global_news_items": global_news_page["items"],
+            "global_news_has_more": global_news_page["has_more"],
+            "global_news_next_cursor": global_news_page["next_cursor"],
             "selected_currency": target_currency,
         },
     )

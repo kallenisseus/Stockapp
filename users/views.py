@@ -13,9 +13,18 @@ from allauth.account.views import LoginView
 
 from stockapp.currency import format_currency
 from stocks.services.market_quotes import converted_quote_for_company
+from ai_chat.services.company_analysis import ensure_company_analysis_summary
+from ai_chat.services.stock_memory import ensure_stock_memory_for_company
 
 from .forms import UserPreferenceForm, WatchlistAddForm
 from .models import UserWatchlist
+from .portfolio import (
+    PortfolioError,
+    build_portfolio_summary,
+    fetch_trade_transaction_page,
+    reset_virtual_budget,
+    top_up_virtual_budget,
+)
 from .services import (
     DEFAULT_WATCHLIST_SIZE,
     get_or_create_preferences,
@@ -79,6 +88,8 @@ def users_view(request):
                         company=company,
                     )
                     if created:
+                        ensure_company_analysis_summary(company, preference.currency)
+                        ensure_stock_memory_for_company(request.user, company, preference.currency)
                         messages.success(request, _("Stock added to your watchlist."))
                     else:
                         messages.info(request, _("Stock is already in your watchlist."))
@@ -92,6 +103,24 @@ def users_view(request):
             messages.success(request, _("Stock removed from your watchlist."))
             return redirect("users:profile")
 
+        if action == "top_up_budget":
+            amount = request.POST.get("amount")
+            try:
+                top_up_virtual_budget(request.user, amount, notes="Profile virtual budget top-up")
+                messages.success(request, _("Virtual budget top-up applied."))
+            except PortfolioError as exc:
+                messages.error(request, str(exc))
+            return redirect("users:profile")
+
+        if action == "reset_budget":
+            amount = (request.POST.get("amount") or "").strip() or "0"
+            try:
+                reset_virtual_budget(request.user, amount, notes="Profile virtual budget reset")
+                messages.success(request, _("Paper portfolio budget reset completed."))
+            except PortfolioError as exc:
+                messages.error(request, str(exc))
+            return redirect("users:profile")
+
     watchlist = (
         UserWatchlist.objects.filter(user=request.user)
         .select_related("company")
@@ -103,12 +132,12 @@ def users_view(request):
     selected_currency = preference.currency
 
     watchlist_rows = []
-    total_value = 0.0
     for item in watchlist:
         quote = converted_quote_for_company(item.company, selected_currency)
-        if quote and quote["current_price"] is not None:
-            total_value += quote["current_price"]
         watchlist_rows.append({"item": item, "quote": quote})
+
+    portfolio_summary = build_portfolio_summary(request.user)
+    portfolio_transactions = fetch_trade_transaction_page(request.user, limit=20)
 
     return render(
         request,
@@ -118,8 +147,13 @@ def users_view(request):
             "watchlist_rows": watchlist_rows,
             "watchlist_count": len(watchlist_rows),
             "selected_currency": selected_currency,
-            "total_value_display": format_currency(total_value, selected_currency),
+            "total_fake_money_display": format_currency(
+                portfolio_summary["total_equity"],
+                portfolio_summary["currency"],
+            ),
             "preference_form": preference_form,
             "add_form": add_form,
+            "portfolio_summary": portfolio_summary,
+            "portfolio_transactions": portfolio_transactions,
         },
     )

@@ -7,61 +7,83 @@
 {% endblock %}
 
 {% block content %}
-<div class="row g-4">
-    <div class="col-xl-7 d-flex flex-column">
-        <div class="card stock-chart-card mb-1">
-            <div class="card-body">
-                <div class="stock-chart-header mb-0">
-                    <div class="stock-chart-heading">
-                        <div class="stock-chart-title-row">
-                            <h3 class="stock-chart-title h4">{{ company.name }} <span class="text-muted">({{ company.ticker }})</span></h3>
-                            <div id="period-change" class="stock-chart-change stock-chart-change--loading"></div>
+<div class="container-fluid py-4 stock-page-shell">
+<div class="row stock-main-layout">
+    <div class="col-lg-6 d-flex">
+        <div class="stock-left-stack">
+            <div class="card stock-chart-card stock-primary-card mb-0">
+                <div class="card-body">
+                    <div class="stock-chart-header mb-0">
+                        <div class="stock-chart-heading">
+                            <div class="stock-chart-title-row">
+                                <h3 class="stock-chart-title h4">{{ company.name }} <span class="text-muted">({{ company.ticker }})</span></h3>
+                                <div id="period-change" class="stock-chart-change stock-chart-change--loading"></div>
+                            </div>
                         </div>
-                    </div>
-                    <div class="stock-chart-actions">
-                        <div class="stock-chart-meta">
-                            {% include 'global/currency_switcher.html' with currency_switcher_classes='currency-switcher--chart' %}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="chart-panel">
-                    <div class="chart-shell">
-                        <div id="chart-loading" class="chart-loading" aria-live="polite">
-                            <div class="skeleton-line skeleton-line--lg"></div>
-                            <div class="skeleton-line skeleton-line--md"></div>
-                            <div class="skeleton-line skeleton-line--sm"></div>
-                        </div>
-                        <div class="chart-shell__price">
-                            <canvas id="priceChart"></canvas>
-                        </div>
-                        <div class="chart-shell__volume">
-                            <canvas id="volumeChart"></canvas>
+                        <div class="stock-chart-actions">
+                            <div class="stock-chart-meta">
+                                {% include 'global/currency_switcher.html' with currency_switcher_classes='currency-switcher--chart' %}
+                            </div>
                         </div>
                     </div>
 
-                    <div class="chart-periods d-flex flex-wrap justify-content-center mt-3">
-                        <button class="btn btn-outline-primary btn-xs" data-period="1d" disabled>1D</button>
-                        <button class="btn btn-outline-primary btn-xs" data-period="1w" disabled>1W</button>
-                        <button class="btn btn-outline-primary btn-xs" data-period="1mo" disabled>1M</button>
-                        <button class="btn btn-outline-primary btn-xs" data-period="1y" disabled>1Y</button>
-                        <button class="btn btn-xs active btn-primary" data-period="5y" disabled>5Y</button>
+                    <div class="chart-panel">
+                        <div class="chart-shell">
+                            <div id="chart-loading" class="chart-loading" aria-live="polite">
+                                <div class="skeleton-line skeleton-line--lg"></div>
+                                <div class="skeleton-line skeleton-line--md"></div>
+                                <div class="skeleton-line skeleton-line--sm"></div>
+                            </div>
+                            <div class="chart-shell__price">
+                                <canvas id="priceChart"></canvas>
+                            </div>
+                            <div class="chart-shell__volume">
+                                <canvas id="volumeChart"></canvas>
+                            </div>
+                        </div>
+
+                        <div class="chart-periods d-flex justify-content-center">
+                            <button class="btn btn-outline-primary btn-xs" data-period="1d" disabled>1D</button>
+                            <button class="btn btn-outline-primary btn-xs" data-period="1w" disabled>1W</button>
+                            <button class="btn btn-outline-primary btn-xs" data-period="1mo" disabled>1M</button>
+                            <button class="btn btn-outline-primary btn-xs" data-period="1y" disabled>1Y</button>
+                            <button class="btn btn-xs active btn-primary" data-period="5y" disabled>5Y</button>
+                        </div>
+                    </div>
+
+                    <div class="stock-chart-trade-panel">
+                        {% if user.is_authenticated %}
+                            <div id="paper-portfolio-error" class="alert alert-danger py-1 px-2 small d-none mb-2"></div>
+                            <div id="paper-portfolio-loading" class="signal-loading mb-2">
+                                <span class="signal-loading__line signal-loading__line--lg"></span>
+                                <span class="signal-loading__line signal-loading__line--md"></span>
+                            </div>
+                            <div id="paper-portfolio-content" class="is-hidden">
+                                <div id="paper-stock-position" class="paper-stock-position mb-2"></div>
+                                <form id="paper-trade-form" class="paper-trade-form mb-1">
+                                    <div class="paper-trade-row">
+                                        <input
+                                            id="paper-trade-quantity"
+                                            type="number"
+                                            min="0.000001"
+                                            step="0.000001"
+                                            class="form-control form-control-sm"
+                                            placeholder="{% trans 'Shares' %}"
+                                        >
+                                        <button id="paper-buy-submit" type="button" class="btn btn-primary btn-sm">{% trans "Buy" %}</button>
+                                        <button id="paper-sell-submit" type="button" class="btn btn-danger btn-sm">{% trans "Sell" %}</button>
+                                    </div>
+                                </form>
+                                <p id="paper-trade-cost" class="paper-trade-cost mb-0">-</p>
+                            </div>
+                        {% else %}
+                            <p class="mb-0 small text-muted">{% trans "Sign in to use the paper portfolio for this stock." %}</p>
+                        {% endif %}
                     </div>
                 </div>
             </div>
-        </div>
 
-        <div class="card flex-shrink-0">
-            <div class="card-header bg-dark text-white">{% trans "AI Chat" %}</div>
-            <div class="card-body">
-                <p class="mb-0">{% trans "AI commentary can be added here once the company-specific chat flow is implemented." %}</p>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-xl-5 d-flex">
-        <div class="stock-side-stack">
-            <div class="card stock-values-card">
+            <div class="card stock-values-card w-100">
                 <div class="card-header navbar-custom text-white d-flex justify-content-between align-items-center gap-2">
                     <span>{% trans "Values" %}</span>
                     <a
@@ -116,13 +138,17 @@
                     </div>
                 </div>
             </div>
+        </div>
+    </div>
 
-            <div class="card stock-feed-card flex-grow-1">
+    <div class="col-lg-6 d-flex stock-right-column">
+        <div class="stock-side-stack">
+            <div class="card stock-feed-card stock-primary-card">
                 <div class="card-header navbar-custom text-white">
                     <span>{% trans "News And Filings" %}</span>
                 </div>
-                <div class="card-body intelligence-body overflow-auto">
-                    <details class="signal-group" id="reports-group" open>
+                <div class="card-body intelligence-body">
+                    <details class="signal-group" id="reports-group">
                         <summary>
                             <span class="signal-group__title">{% trans "Reports Filings" %}</span>
                             <span class="signal-group__meta">
@@ -144,7 +170,7 @@
                         </div>
                     </details>
 
-                    <details class="signal-group" id="news-group" open>
+                    <details class="signal-group" id="news-group">
                         <summary>
                             <span class="signal-group__title">{% trans "News" %}</span>
                             <span class="signal-group__meta">
@@ -166,7 +192,7 @@
                         </div>
                     </details>
 
-                    <details class="signal-group" id="insider-group" open>
+                    <details class="signal-group" id="insider-group">
                         <summary>
                             <span class="signal-group__title">{% trans "Insider Trades" %}</span>
                             <span class="signal-group__meta">
@@ -189,8 +215,27 @@
                     </details>
                 </div>
             </div>
+
+            <div class="card stock-ai-card">
+                <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center gap-2">
+                    <span>{% trans "Stock AI Assistant" %}</span>
+                    <span class="paper-label-pill">{% trans "Simulated" %}</span>
+                </div>
+                <div class="card-body stock-ai-card-body">
+                    <p class="paper-disclaimer stock-ai-disclaimer">{% trans "this is ai, do your own research." %}</p>
+                    <div id="stock-ai-messages" class="stock-ai-messages stock-ai-messages-panel mb-2"></div>
+                    <form id="stock-ai-form" class="stock-ai-form">
+                        <div class="input-group input-group-sm">
+                            <input id="stock-ai-input" type="text" class="form-control" placeholder="{% trans 'Ask about metrics, filings, risks...' %}">
+                            <button id="stock-ai-submit" type="submit" class="btn btn-primary">{% trans "Ask" %}</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
         </div>
     </div>
+
+</div>
 </div>
 {% endblock %}
 
@@ -206,6 +251,10 @@
     data-reports-page-url="{% url 'stocks:stock_detail_intelligence_page' company.ticker|urlencode 'reports' %}"
     data-news-page-url="{% url 'stocks:stock_detail_intelligence_page' company.ticker|urlencode 'news' %}"
     data-insider-page-url="{% url 'stocks:stock_detail_intelligence_page' company.ticker|urlencode 'insider' %}"
+    data-paper-payload-url="{% url 'stocks:stock_detail_paper_payload' company.ticker|urlencode %}"
+    data-paper-trade-url="{% url 'stocks:stock_detail_paper_trade' company.ticker|urlencode %}"
+    data-stock-ai-ask-url="{% url 'ask_stock_ai' company.ticker|urlencode %}"
+    data-user-authenticated="{% if user.is_authenticated %}true{% else %}false{% endif %}"
     data-no-price-label="{% trans 'No price data' %}"
     data-load-failed-label="{% trans 'Could not load stock data right now.' %}"
     data-empty-news-label="{% trans 'No company news was found yet.' %}"
@@ -215,4 +264,5 @@
     data-load-more-failed-label="{% trans 'Could not load more items right now.' %}"
 ></div>
 <script src="{% static 'stocks/js/pages/stock_detail.js' %}"></script>
+<script src="{% static 'stocks/js/pages/stock_detail_portfolio_ai.js' %}"></script>
 {% endblock %}

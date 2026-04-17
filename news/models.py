@@ -45,3 +45,44 @@ class CompanyIntelligenceItem(models.Model):
 
     def __str__(self):
         return f"{self.company.ticker} {self.category} {self.title[:60]}"
+
+
+class GlobalIntelligenceItem(models.Model):
+    """Persisted global/macroeconomic intelligence entries used on home and AI prediction."""
+
+    CATEGORY_MACRO = "macro"
+    CATEGORY_SECTOR = "sector"
+    CATEGORY_MARKET = "market"
+    CATEGORY_CHOICES = (
+        (CATEGORY_MACRO, "Macro"),
+        (CATEGORY_SECTOR, "Sector"),
+        (CATEGORY_MARKET, "Market"),
+    )
+
+    category = models.CharField(max_length=16, choices=CATEGORY_CHOICES)
+    title = models.CharField(max_length=512)
+    url = models.URLField(max_length=1000)
+    source = models.CharField(max_length=80, blank=True)
+    summary = models.TextField(blank=True)
+    impact_summary = models.TextField(blank=True)
+    item_date = models.DateField(null=True, blank=True)
+    first_seen_at = models.DateTimeField(default=timezone.now)
+    last_seen_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-item_date", "-id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("category", "url"),
+                name="unique_global_intelligence_item",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("category", "item_date", "id")),
+            models.Index(fields=("item_date", "id")),
+        ]
+
+    def __str__(self):
+        return f"{self.category} {self.title[:60]}"

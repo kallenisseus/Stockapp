@@ -108,3 +108,33 @@ class StoredMetricSnapshot(models.Model):
 
     def __str__(self):
         return f"{self.company.ticker} {self.snapshot_kind} {self.snapshot_date}"
+
+
+class StockAISummary(models.Model):
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name="ai_summaries",
+    )
+    currency = models.CharField(max_length=3, default="USD")
+    summary_payload = models.JSONField(default=dict, blank=True)
+    summary_text = models.TextField(blank=True)
+    refreshed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("company_id", "currency")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("company", "currency"),
+                name="unique_stock_ai_summary_per_currency",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("company", "currency")),
+            models.Index(fields=("refreshed_at",)),
+        ]
+
+    def __str__(self):
+        return f"{self.company.ticker} summary ({self.currency})"

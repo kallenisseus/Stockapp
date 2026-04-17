@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import StoredMetricSnapshot, StoredPriceBar, StoredPriceSyncMarker
+from .models import StockAISummary, StoredMetricSnapshot, StoredPriceBar, StoredPriceSyncMarker
 
 
 @admin.register(StoredPriceBar)
@@ -33,3 +33,11 @@ class StoredPriceSyncMarkerAdmin(admin.ModelAdmin):
     list_filter = ("source_currency",)
     search_fields = ("company__ticker", "company__name")
     ordering = ("company__ticker",)
+
+
+@admin.register(StockAISummary)
+class StockAISummaryAdmin(admin.ModelAdmin):
+    list_display = ("company", "currency", "refreshed_at", "updated_at")
+    list_filter = ("currency",)
+    search_fields = ("company__ticker", "company__name")
+    ordering = ("company__ticker", "currency")

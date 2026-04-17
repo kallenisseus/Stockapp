@@ -1,8 +1,10 @@
 import logging
+import json
 from urllib.parse import unquote
 
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
+from django.views.decorators.http import require_GET, require_POST
 
 from news.company_intelligence import fetch_company_intelligence
 from news.company_intelligence.storage import (
@@ -22,6 +24,15 @@ from stocks.history_store import build_metric_history_payload
 from stocks.services.stock_detail_page import (
     build_background_stock_period_data,
     build_initial_stock_period_data,
+)
+from users.portfolio import (
+    PortfolioError,
+    build_chart_markers,
+    build_portfolio_summary,
+    execute_buy,
+    execute_sell,
+    fetch_trade_transaction_page,
+    resolve_execution_quote,
 )
 from users.services import get_or_create_preferences
 
@@ -152,10 +163,93 @@ def stock_detail(request, ticker):
     return render(request, "stocks/stock_detail.html", context)
 
 
+def _parse_json_payload(request):
+    try:
+        return json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return {}
+
+
+def _stock_portfolio_payload_for_user(user, company):
+    summary = build_portfolio_summary(user)
+    stock_transactions = fetch_trade_transaction_page(user, company=company, limit=20)
+    markers = build_chart_markers(user, company)
+    stock_position = next(
+        (holding for holding in summary["holdings"] if holding["ticker"] == company.ticker),
+        None,
+    )
+    reference_price = None
+    reference_price_source = ""
+    try:
+        quote = resolve_execution_quote(company, summary["currency"])
+        reference_price = format(quote.price, "f")
+        reference_price_source = quote.reference_price_source
+    except PortfolioError:
+        if stock_position and stock_position.get("current_price") is not None:
+            reference_price = stock_position["current_price"]
+            reference_price_source = "portfolio_snapshot"
+
+    return {
+        "portfolio": summary,
+        "stock_position": stock_position,
+        "stock_transactions": stock_transactions,
+        "chart_markers": markers,
+        "reference_price": reference_price,
+        "reference_price_source": reference_price_source,
+    }
+
+
+@require_GET
+def stock_detail_paper_payload(request, ticker):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Authentication required."}, status=401)
+
+    original_ticker = unquote(ticker).strip()
+    company = get_object_or_404(Company, ticker__iexact=original_ticker)
+    return JsonResponse(_stock_portfolio_payload_for_user(request.user, company))
+
+
+@require_POST
+def stock_detail_paper_trade(request, ticker):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Authentication required."}, status=401)
+
+    original_ticker = unquote(ticker).strip()
+    company = get_object_or_404(Company, ticker__iexact=original_ticker)
+    payload = _parse_json_payload(request)
+    action = (payload.get("action") or "").strip().lower()
+
+    try:
+        if action == "buy":
+            execute_buy(
+                request.user,
+                company,
+                amount=payload.get("amount"),
+                quantity=payload.get("quantity"),
+                notes=(payload.get("notes") or "Paper buy"),
+            )
+        elif action == "sell":
+            execute_sell(
+                request.user,
+                company,
+                amount=payload.get("amount"),
+                quantity=payload.get("quantity"),
+                notes=(payload.get("notes") or "Paper sell"),
+            )
+        else:
+            return JsonResponse({"error": "Unsupported action."}, status=400)
+    except PortfolioError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    return JsonResponse(_stock_portfolio_payload_for_user(request.user, company))
+
+
 __all__ = [
     "build_tick_positions",
     "stock_detail",
     "stock_detail_background_payload",
     "stock_detail_intelligence_page",
+    "stock_detail_paper_payload",
+    "stock_detail_paper_trade",
     "stock_detail_payload",
 ]

@@ -19,25 +19,44 @@
     {% endif %}
 
     <div class="row g-4">
-        <div class="col-lg-4">
+        <div class="col-12">
             <div class="card h-100">
                 <div class="card-body">
                     <h4 class="mb-3">{% trans "User Overview" %}</h4>
-                    <p class="mb-2"><strong>{% trans "Username" %}:</strong> {{ profile_user.username }}</p>
-                    <p class="mb-2"><strong>{% trans "Email" %}:</strong> {{ profile_user.email|default:not_set_label }}</p>
-                    <p class="mb-2"><strong>{% trans "Joined" %}:</strong> {{ profile_user.date_joined|date:"Y-m-d H:i" }}</p>
-                    <p class="mb-2"><strong>{% trans "Watchlist stocks" %}:</strong> {{ watchlist_count }}</p>
-                    <p class="mb-0"><strong>{% trans "Total snapshot value" %}:</strong> {{ total_value_display }}</p>
+                    <div class="user-overview-row d-flex flex-wrap align-items-center gap-2">
+                        <div class="user-overview-item d-inline-flex align-items-baseline gap-1 border rounded px-2 py-1">
+                            <span class="user-overview-label fw-semibold">{% trans "Username" %}</span>
+                            <span class="user-overview-value fw-semibold">{{ profile_user.username }}</span>
+                        </div>
+                        <div class="user-overview-item d-inline-flex align-items-baseline gap-1 border rounded px-2 py-1">
+                            <span class="user-overview-label fw-semibold">{% trans "Email" %}</span>
+                            <span class="user-overview-value fw-semibold">{{ profile_user.email|default:not_set_label }}</span>
+                        </div>
+                        <div class="user-overview-item d-inline-flex align-items-baseline gap-1 border rounded px-2 py-1">
+                            <span class="user-overview-label fw-semibold">{% trans "Joined" %}</span>
+                            <span class="user-overview-value fw-semibold">{{ profile_user.date_joined|date:"Y-m-d H:i" }}</span>
+                        </div>
+                        <div class="user-overview-item d-inline-flex align-items-baseline gap-1 border rounded px-2 py-1">
+                            <span class="user-overview-label fw-semibold">{% trans "Watchlist stocks" %}</span>
+                            <span class="user-overview-value fw-semibold">{{ watchlist_count }}</span>
+                        </div>
+                        <div class="user-overview-item d-inline-flex align-items-baseline gap-1 border rounded px-2 py-1">
+                            <span class="user-overview-label fw-semibold">{% trans "Total fake money" %}</span>
+                            <span class="user-overview-value fw-semibold">{{ total_fake_money_display }}</span>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <div class="col-lg-8">
-            <div class="card mb-4">
-                <div class="card-body">
+        <div class="col-12">
+            <div class="row g-4 align-items-stretch">
+                <div class="col-xl-6 d-flex">
+                    <div class="card mb-0 w-100">
+                        <div class="card-body">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <h4 class="mb-0">{% trans "Your Stocks" %}</h4>
-                        <span class="text-muted small">{% trans "Max 10 stocks" %}</span>
+                        <span class="text-muted small">{% trans "Max 9 stocks" %}</span>
                     </div>
 
                     <form method="post" class="row g-2 mb-3">
@@ -109,9 +128,196 @@
                             </tbody>
                         </table>
                     </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-xl-6 d-flex">
+                    <div class="card mb-0 w-100">
+                        <div class="card-body">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <h4 class="mb-0">{% trans "Paper portfolio" %}</h4>
+                        <span class="badge bg-secondary">{% trans "Not real trading" %}</span>
+                    </div>
+                    <p class="text-muted small mb-3">
+                        {% trans "Virtual budget" %} | {% trans "Simulated holdings" %} | {% trans "Not real trading" %}
+                    </p>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6 col-md-4">
+                            <div class="border rounded p-2 h-100">
+                                <div class="text-muted small">{% trans "Total budget" %}</div>
+                                <div class="fw-semibold">{{ portfolio_summary.total_budget|money:portfolio_summary.currency }}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <div class="border rounded p-2 h-100">
+                                <div class="text-muted small">{% trans "Available cash" %}</div>
+                                <div class="fw-semibold">{{ portfolio_summary.available_cash|money:portfolio_summary.currency }}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <div class="border rounded p-2 h-100">
+                                <div class="text-muted small">{% trans "Holdings value" %}</div>
+                                <div class="fw-semibold">{{ portfolio_summary.holdings_value|money:portfolio_summary.currency }}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <div class="border rounded p-2 h-100">
+                                <div class="text-muted small">{% trans "Total equity" %}</div>
+                                <div class="fw-semibold">{{ portfolio_summary.total_equity|money:portfolio_summary.currency }}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <div class="border rounded p-2 h-100">
+                                <div class="text-muted small">{% trans "Total return" %}</div>
+                                <div class="fw-semibold {% if portfolio_summary.total_return|floatformat:2|slice:':1' == '-' %}text-danger{% else %}text-success{% endif %}">
+                                    {{ portfolio_summary.total_return|money:portfolio_summary.currency }} ({{ portfolio_summary.total_return_pct }}%)
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <div class="border rounded p-2 h-100">
+                                <div class="text-muted small">{% trans "Holdings count" %}</div>
+                                <div class="fw-semibold">{{ portfolio_summary.holdings_count }}</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <form method="post" class="border rounded p-2 h-100">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="top_up_budget">
+                                <label class="form-label small mb-1">{% trans "Add virtual budget" %}</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="number" step="0.01" min="0.01" name="amount" class="form-control" placeholder="1000.00">
+                                    <button type="submit" class="btn btn-outline-primary">{% trans "Top up" %}</button>
+                                </div>
+                            </form>
+                        </div>
+                        <div class="col-md-6">
+                            <form method="post" class="border rounded p-2 h-100">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="reset_budget">
+                                <label class="form-label small mb-1">{% trans "Reset virtual budget" %}</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="number" step="0.01" min="0" name="amount" class="form-control" placeholder="100000.00">
+                                    <button type="submit" class="btn btn-outline-danger">{% trans "Reset" %}</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <h5 class="mb-2">{% trans "Simulated holdings" %}</h5>
+                    <div class="table-responsive mb-3">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>{% trans "Ticker" %}</th>
+                                    <th>{% trans "Quantity" %}</th>
+                                    <th>{% trans "Avg cost" %}</th>
+                                    <th>{% trans "Market value" %}</th>
+                                    <th>{% trans "Unrealized P&L" %}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for holding in portfolio_summary.holdings %}
+                                <tr>
+                                    <td>
+                                        <a href="{% url 'stocks:stock_detail' holding.ticker|urlencode %}">{{ holding.ticker }}</a>
+                                    </td>
+                                    <td>{{ holding.quantity }}</td>
+                                    <td>{{ holding.average_cost|money:portfolio_summary.currency }}</td>
+                                    <td>
+                                        {% if holding.market_value %}
+                                            {{ holding.market_value|money:portfolio_summary.currency }}
+                                        {% else %}
+                                            -
+                                        {% endif %}
+                                    </td>
+                                    <td class="{% if holding.unrealized_gain_loss and holding.unrealized_gain_loss|floatformat:2|slice:':1' == '-' %}text-danger{% else %}text-success{% endif %}">
+                                        {% if holding.unrealized_gain_loss %}
+                                            {{ holding.unrealized_gain_loss|money:portfolio_summary.currency }}
+                                            ({{ holding.unrealized_gain_loss_pct }}%)
+                                        {% else %}
+                                            -
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="5" class="text-muted">{% trans "No simulated holdings yet." %}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <h5 class="mb-2">{% trans "Portfolio allocation" %}</h5>
+                    <div class="table-responsive mb-3">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>{% trans "Ticker" %}</th>
+                                    <th>{% trans "Market value" %}</th>
+                                    <th>{% trans "Allocation" %}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for item in portfolio_summary.allocation %}
+                                <tr>
+                                    <td>{{ item.ticker }}</td>
+                                    <td>{{ item.market_value|money:portfolio_summary.currency }}</td>
+                                    <td>{{ item.allocation_pct }}%</td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="3" class="text-muted">{% trans "No allocation data yet." %}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <h5 class="mb-2">{% trans "Transaction history" %}</h5>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>{% trans "Date" %}</th>
+                                    <th>{% trans "Type" %}</th>
+                                    <th>{% trans "Ticker" %}</th>
+                                    <th>{% trans "Quantity" %}</th>
+                                    <th>{% trans "Price" %}</th>
+                                    <th>{% trans "Total" %}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for item in portfolio_transactions.items %}
+                                <tr>
+                                    <td>{{ item.executed_at }}</td>
+                                    <td>{{ item.transaction_type }}</td>
+                                    <td>{{ item.ticker|default:"-" }}</td>
+                                    <td>{{ item.quantity|default:"-" }}</td>
+                                    <td>{% if item.price_per_share %}{{ item.price_per_share|money:portfolio_summary.currency }}{% else %}-{% endif %}</td>
+                                    <td>{{ item.total_amount|money:portfolio_summary.currency }}</td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="6" class="text-muted">{% trans "No paper transactions yet." %}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                        </div>
+                    </div>
                 </div>
             </div>
+        </div>
 
+        <div class="col-12">
             <div class="card">
                 <div class="card-body">
                     <h4 class="mb-3">{% trans "Settings" %}</h4>

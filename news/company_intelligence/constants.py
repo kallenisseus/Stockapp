@@ -150,13 +150,9 @@ SEC_FORM_PRIORITY = {"10-Q", "10-K", "20-F", "40-F", "6-K", "8-K", "4", "4/A"}
 PROFILE_METRICS = (
     ("trailingPE", "Trailing P/E"),
     ("forwardPE", "Forward P/E"),
-    ("priceToBook", "Price / Book"),
     ("marketCap", "Market Cap"),
-    ("enterpriseValue", "Enterprise Value"),
     ("dividendYield", "Dividend Yield"),
     ("beta", "Beta"),
-    ("fiftyTwoWeekHigh", "52W High"),
-    ("fiftyTwoWeekLow", "52W Low"),
     ("regularMarketVolume", "Volume"),
 )
 LEGAL_SUFFIX_TOKENS = {
