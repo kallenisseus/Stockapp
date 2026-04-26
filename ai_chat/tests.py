@@ -1,21 +1,31 @@
 import json
-from datetime import date
-from unittest.mock import patch
+from datetime import date, timedelta
+from decimal import Decimal
+from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from ai_chat.models import CompanyAnalysisSummary, CompanyAnalysisSummaryVersion
 import ai_chat.services.assistant as assistant_service
-import ai_chat.services.company_analysis as company_analysis_service
+import ai_chat.services.stock_overview_ai as company_analysis_service
 from ai_chat.services.assistant import (
     build_home_ai_answer,
     build_home_prediction_answer,
     build_stock_ai_answer,
 )
-from ai_chat.services.openai_client import OpenAIChatError
-from ai_chat.services.stock_memory import (
+from ai_chat.services.prediction_ai.enforce import (
+    build_constraint_state,
+    enforce_llm_recommendation,
+)
+from ai_chat.services.prediction_ai.render import (
+    _normalize_key_factors,
+    build_prediction_payload,
+)
+from ai_chat.services.ai_common.openai_client import OpenAIChatError, openai_chat_completion
+from ai_chat.services.prediction_ai.store import (
     ensure_stock_memory_for_company,
     update_stock_memory_from_prediction,
 )
@@ -186,196 +196,93 @@ class AIAssistantServiceTests(TestCase):
         self.assertIn("temporarily unavailable", payload["answer"])
         self.assertNotIn("llm_error", payload)
 
-    @patch("ai_chat.services.assistant._call_llm_with_context", side_effect=OpenAIChatError("down"))
-    @patch("ai_chat.services.assistant._build_precise_home_prediction_plan")
-    @patch("ai_chat.services.assistant._build_home_prediction_context")
-    def test_home_prediction_returns_engine_plan_when_llm_fails(
-        self,
-        build_context_mock,
-        build_plan_mock,
-        _llm_call_mock,
-    ):
-        build_context_mock.return_value = {
-            "portfolio": {},
-            "watchlist_universe": [],
-            "aggregate": {},
-            "recent_transactions": [],
-        }
-        build_plan_mock.return_value = {
-            "summary": "Portfolio is balanced for now.",
-            "recommendation": {
-                "title": "Hold current positions",
-                "action_type": "hold",
-                "actions": [{"ticker": "SVC", "action": "hold", "quantity": "1.000000"}],
-                "action_summary": "Hold 1.000000 SVC",
-                "why_this_is_good": "No stronger signal yet.",
-                "portfolio_logic": "Preserves balance and cash flexibility.",
-                "why_now": "No immediate catalyst to rotate.",
-                "main_risk": "Missed upside in alternatives.",
-                "what_would_change_my_view": "Clear momentum + valuation divergence.",
-                "confidence": "Medium",
+    def _compact_prediction_context(self, *, cash="1000.00", total="1000.00", shares="0", price="123.45"):
+        return {
+            "portfolio": {
+                "available_cash": cash,
+                "total_value": total,
+                "currency": "USD",
             },
-            "actions": {"ranked": []},
+            "stocks": [
+                {
+                    "ticker": "SVC",
+                    "static_overview": {"what_company_does": "Service Company builds software."},
+                    "current_position": {
+                        "shares": shares,
+                        "allocation_pct": "0",
+                        "unrealized_pct": "0",
+                    },
+                    "market_context": {
+                        "current_price": price,
+                        "return_1d": "1.0",
+                        "return_1w": "2.0",
+                        "return_1m": "3.0",
+                        "return_3m": "4.0",
+                        "forward_pe": "18.0",
+                        "volatility_20d": "medium",
+                    },
+                    "fresh_events": {"important_company_news": [], "latest_report": {}, "insider_trades": []},
+                    "rolling_thesis": {"state": "stable", "summary": "Stable thesis.", "watch_triggers": []},
+                }
+            ],
+            "previous_prediction_thesis": {},
+            "policy": {"holding_horizon_days": {"min": 5, "max": 20}},
         }
 
-        payload = build_home_prediction_answer(self.user, [self.company], "USD", history=[])
-
-        self.assertEqual(payload["mode"], "engine")
-        self.assertIn("Hold current positions", payload["answer"])
-        self.assertIn("prediction", payload)
-        self.assertEqual(payload["prediction"]["recommendation"]["action_type"], "hold")
-        self.assertNotIn("llm_error", payload)
-
-    @patch("ai_chat.services.assistant._call_llm_with_context", side_effect=OpenAIChatError("down"))
-    @patch("ai_chat.services.assistant._build_precise_home_prediction_plan")
-    @patch("ai_chat.services.assistant._build_home_prediction_context")
-    def test_home_prediction_engine_payload_applies_hold_contract_and_action_dedup(
-        self,
-        build_context_mock,
-        build_plan_mock,
-        _llm_call_mock,
-    ):
-        build_context_mock.return_value = {
-            "portfolio": {},
-            "watchlist_universe": [],
-            "aggregate": {},
-            "recent_transactions": [],
-        }
-        build_plan_mock.return_value = {
-            "summary": "Portfolio remains stable.",
+    def _compact_llm_payload(self, *, action_type="buy", actions=None):
+        return {
             "recommendation": {
-                "title": "Hold current positions",
-                "action_type": "hold",
-                "actions": [
-                    {"ticker": "SVC", "action": "hold", "quantity": "1.000000"},
-                    {"ticker": "SVC", "action": "hold", "quantity": "1.000000"},
-                ],
-                "why_this_is_good": "Current setup uses recent intelligence and directly addresses no stronger move today.",
-                "portfolio_logic": "Decision uses relative opportunity score from the planner.",
-                "why_now": "Current momentum, valuation, and recent intelligence support acting now rather than delaying.",
-            },
-            "actions": {"ranked": []},
-        }
-
-        payload = build_home_prediction_answer(self.user, [self.company], "USD", history=[])
-
-        recommendation = payload["prediction"]["recommendation"]
-        self.assertEqual(payload["mode"], "engine")
-        self.assertEqual(recommendation["action_type"], "hold")
-        self.assertEqual(len(recommendation["actions"]), 1)
-        self.assertEqual(recommendation["actions"][0]["quantity"], "1")
-        self.assertIn("buying, trimming, or selling", recommendation["why_now"].lower())
-        self.assertIn("swing-trade", recommendation["holding_horizon_note"].lower())
-        self.assertNotIn("recent intelligence", recommendation["why_this_is_good"].lower())
-        self.assertNotIn("relative opportunity score", recommendation["portfolio_logic"].lower())
-        self.assertGreaterEqual(len(recommendation["key_factors_used"]), 1)
-        self.assertTrue(recommendation["alternative_comparison"])
-
-    @patch("ai_chat.services.assistant._call_llm_with_context", side_effect=OpenAIChatError("down"))
-    @patch("ai_chat.services.assistant._build_precise_home_prediction_plan")
-    @patch("ai_chat.services.assistant._build_home_prediction_context")
-    def test_home_prediction_engine_payload_rounds_action_quantities_to_whole_shares(
-        self,
-        build_context_mock,
-        build_plan_mock,
-        _llm_call_mock,
-    ):
-        build_context_mock.return_value = {
-            "portfolio": {},
-            "watchlist_universe": [],
-            "aggregate": {},
-            "recent_transactions": [],
-        }
-        build_plan_mock.return_value = {
-            "summary": "Portfolio has room for one higher-risk add.",
-            "recommendation": {
-                "title": "Add TOBII",
-                "action_type": "buy",
-                "actions": [{"ticker": "TOBII", "action": "buy", "quantity": "913.677725"}],
-                "action_summary": "Buy TOBII 913.677725",
-                "why_this_is_good": "Diversification improves.",
-                "portfolio_logic": "Keeps concentration under control.",
-                "why_now": "Risk/reward setup is favorable versus holding cash.",
+                "action_type": action_type,
+                "actions": actions if actions is not None else [{"ticker": "SVC", "action": action_type}],
+                "summary": "Buy setup is stronger than staying in cash.",
+                "why_this_action": "Fresh evidence supports the selected action.",
+                "why_not_the_alternatives": "The alternatives have weaker near-term evidence.",
+                "key_evidence": ["SVC has the clearest compact decision context."],
                 "main_risk": "Trend can reverse.",
-                "what_would_change_my_view": "A weaker momentum profile.",
-                "confidence": "Low",
-                "new_stocks_review": "Newly added stocks reviewed: TOBII looks watch-worthy but not strongest today.",
+                "what_would_change_my_view": ["A clear breakdown in setup."],
             },
-            "actions": {"ranked": []},
+            "new_prediction_thesis": {
+                "state": action_type,
+                "summary": "SVC is the active candidate.",
+                "portfolio_watch_triggers": ["SVC weakens"],
+            },
+            "per_stock_thesis_updates": [
+                {
+                    "ticker": "SVC",
+                    "state": "stable",
+                    "summary": "Stable thesis.",
+                    "watch_triggers": ["fresh evidence changes"],
+                }
+            ],
         }
+
+    @patch("ai_chat.services.prediction_ai.service.run_prediction_llm_decision", side_effect=OpenAIChatError("down"))
+    @patch("ai_chat.services.prediction_ai.service.build_prediction_context")
+    def test_home_prediction_returns_failed_payload_when_llm_fails(self, build_context_mock, _llm_call_mock):
+        build_context_mock.return_value = self._compact_prediction_context()
 
         payload = build_home_prediction_answer(self.user, [self.company], "USD", history=[])
 
-        recommendation = payload["prediction"]["recommendation"]
-        self.assertEqual(payload["mode"], "engine")
-        self.assertEqual(recommendation["actions"][0]["quantity"], "913")
-        self.assertIn("swing-trade", recommendation["holding_horizon_note"].lower())
-        self.assertEqual(
-            recommendation["new_stocks_review"],
-            "Newly added stocks reviewed: TOBII looks watch-worthy but not strongest today.",
-        )
+        self.assertEqual(payload["mode"], "failed")
+        self.assertIsNone(payload["prediction"])
+        self.assertIn("Failed to generate prediction", payload["answer"])
 
-    @patch("ai_chat.services.assistant._build_precise_home_prediction_plan")
-    @patch("ai_chat.services.assistant.update_stock_memory_from_prediction")
-    @patch("ai_chat.services.assistant._call_llm_with_context")
-    @patch("ai_chat.services.assistant._build_home_prediction_context")
+    @patch("ai_chat.services.prediction_ai.service.store_llm_prediction_result")
+    @patch("ai_chat.services.prediction_ai.service.run_prediction_llm_decision")
+    @patch("ai_chat.services.prediction_ai.service.build_prediction_context")
     def test_home_prediction_uses_llm_decision_then_backend_sizes_whole_shares(
         self,
         build_context_mock,
         llm_call_mock,
-        update_memory_mock,
-        build_plan_mock,
+        store_result_mock,
     ):
-        build_context_mock.return_value = {
-            "portfolio": {
-                "available_cash": "1000.00",
-                "total_equity": "1000.00",
-                "holdings": [],
-            },
-            "watchlist_universe": [
-                {
-                    "company": {"ticker": "SVC", "sector": "Tech"},
-                    "latest_price": "123.45",
-                    "performance": {"1w": "1.0", "1m": "3.0", "3m": "8.0"},
-                    "valuation": {"forward_pe": "18.0"},
-                    "risk": {"beta": "1.2"},
-                    "recent_intelligence": {"news": [], "reports": [], "insider": []},
-                }
-            ],
-            "stock_memory_by_ticker": {},
-            "company_analysis_by_ticker": {},
-            "recent_watchlist_additions": [],
-            "policy": {"holding_horizon_days": {"min": 5, "max": 20}},
-            "aggregate": {},
-            "recent_transactions": [],
-        }
+        build_context_mock.return_value = self._compact_prediction_context()
         llm_call_mock.return_value = {
-            "answer": json.dumps(
-                {
-                    "summary": "Buy setup is stronger than staying in cash.",
-                    "recommendation": {
-                        "title": "Add SVC",
-                        "action_type": "buy",
-                        "actions": [{"ticker": "SVC", "action": "buy"}],
-                        "why_this_is_good": "Exposure improves portfolio quality.",
-                        "key_factors_used": ["Momentum", "Valuation"],
-                        "new_stocks_review": "",
-                        "alternative_comparison": "Holding cash was considered.",
-                        "holding_horizon_note": "",
-                        "portfolio_logic": "Keeps risk constraints in range.",
-                        "why_now": "Signals are favorable now.",
-                        "main_risk": "Trend can reverse.",
-                        "what_would_change_my_view": "A clear breakdown in setup.",
-                        "confidence": "Medium",
-                    },
-                    "disclaimer": "This is ai generated, do your own research.",
-                }
-            ),
+            "parsed": self._compact_llm_payload(action_type="buy"),
             "mode": "llm",
             "model": "gpt-test",
         }
-        update_memory_mock.return_value = {}
-        build_plan_mock.return_value = {"summary": "fallback"}
+        store_result_mock.return_value = {}
 
         payload = build_home_prediction_answer(self.user, [self.company], "USD", history=[])
 
@@ -384,79 +291,28 @@ class AIAssistantServiceTests(TestCase):
         self.assertEqual(recommendation["action_type"], "buy")
         self.assertEqual(recommendation["actions"][0]["ticker"], "SVC")
         self.assertEqual(recommendation["actions"][0]["quantity"], "2")
-        self.assertTrue(any("SVC" in factor for factor in recommendation["key_factors_used"]))
-        self.assertFalse(any("momentum" == factor.lower() for factor in recommendation["key_factors_used"]))
-        build_plan_mock.assert_not_called()
+        self.assertTrue(any("SVC" in factor for factor in recommendation["key_evidence"]))
+        store_result_mock.assert_called_once()
 
-    @patch("ai_chat.services.assistant._build_precise_home_prediction_plan")
-    @patch("ai_chat.services.assistant.update_stock_memory_from_prediction")
-    @patch("ai_chat.services.assistant._call_llm_with_context")
-    @patch("ai_chat.services.assistant._build_home_prediction_context")
+    @patch("ai_chat.services.prediction_ai.service.store_llm_prediction_result")
+    @patch("ai_chat.services.prediction_ai.service.run_prediction_llm_decision")
+    @patch("ai_chat.services.prediction_ai.service.build_prediction_context")
     def test_home_prediction_rejects_impossible_llm_action_and_returns_no_action(
         self,
         build_context_mock,
         llm_call_mock,
-        update_memory_mock,
-        build_plan_mock,
+        store_result_mock,
     ):
-        build_context_mock.return_value = {
-            "portfolio": {
-                "available_cash": "20.00",
-                "total_equity": "270.00",
-                "holdings": [
-                    {
-                        "ticker": "SVC",
-                        "quantity": "2.500000",
-                        "current_price": "100.00",
-                        "market_value": "250.00",
-                        "unrealized_gain_loss_pct": "2.10",
-                    }
-                ],
-            },
-            "watchlist_universe": [
-                {
-                    "company": {"ticker": "SVC", "sector": "Tech"},
-                    "latest_price": "100.00",
-                    "performance": {"1w": "0.5", "1m": "1.0", "3m": "2.0"},
-                    "valuation": {"forward_pe": "20.0"},
-                    "risk": {"beta": "1.1"},
-                    "recent_intelligence": {"news": [], "reports": [], "insider": []},
-                }
-            ],
-            "stock_memory_by_ticker": {},
-            "company_analysis_by_ticker": {},
-            "recent_watchlist_additions": [],
-            "policy": {"holding_horizon_days": {"min": 5, "max": 20}},
-            "aggregate": {},
-            "recent_transactions": [],
-        }
+        build_context_mock.return_value = self._compact_prediction_context(cash="20.00", total="270.00", shares="2", price="100.00")
         llm_call_mock.return_value = {
-            "answer": json.dumps(
-                {
-                    "summary": "Try to buy a ticker outside the universe.",
-                    "recommendation": {
-                        "title": "Add unknown stock",
-                        "action_type": "buy",
-                        "actions": [{"ticker": "XXXX", "action": "buy"}],
-                        "why_this_is_good": "Would be nice if possible.",
-                        "key_factors_used": ["Diversification"],
-                        "new_stocks_review": "",
-                        "alternative_comparison": "Holding was considered.",
-                        "holding_horizon_note": "",
-                        "portfolio_logic": "N/A",
-                        "why_now": "N/A",
-                        "main_risk": "N/A",
-                        "what_would_change_my_view": "N/A",
-                        "confidence": "Low",
-                    },
-                    "disclaimer": "This is ai generated, do your own research.",
-                }
+            "parsed": self._compact_llm_payload(
+                action_type="buy",
+                actions=[{"ticker": "XXXX", "action": "buy"}],
             ),
             "mode": "llm",
             "model": "gpt-test",
         }
-        update_memory_mock.return_value = {}
-        build_plan_mock.return_value = {"summary": "fallback"}
+        store_result_mock.return_value = {}
 
         payload = build_home_prediction_answer(self.user, [self.company], "USD", history=[])
 
@@ -465,7 +321,6 @@ class AIAssistantServiceTests(TestCase):
         self.assertEqual(recommendation["action_type"], "no_action")
         self.assertEqual(recommendation["actions"][0]["ticker"], "CASH")
         self.assertEqual(recommendation["actions"][0]["quantity"], "0")
-        build_plan_mock.assert_not_called()
 
 
 class StockDecisionMemoryTests(TestCase):
@@ -480,7 +335,7 @@ class StockDecisionMemoryTests(TestCase):
             country="Sweden",
         )
 
-    @patch("ai_chat.services.stock_memory.build_stock_ai_context")
+    @patch("ai_chat.services.prediction_ai.store.build_stock_ai_context")
     def test_ensure_stock_memory_creates_baseline_with_company_and_global_context(self, build_context_mock):
         build_context_mock.return_value = {
             "company": {"ticker": self.company.ticker, "sector": "Tech"},
@@ -556,7 +411,7 @@ class StockDecisionMemoryTests(TestCase):
         self.assertEqual(len(memory.latest_global_news_summaries), 1)
         self.assertEqual(memory.latest_global_news_summaries[0]["title"], "Macro headline")
 
-    @patch("ai_chat.services.stock_memory.build_stock_ai_context")
+    @patch("ai_chat.services.prediction_ai.store.build_stock_ai_context")
     def test_update_stock_memory_from_prediction_stores_latest_decision_fields(self, build_context_mock):
         build_context_mock.return_value = {
             "company": {"ticker": self.company.ticker, "sector": "Tech"},
@@ -743,6 +598,55 @@ class CompanyAnalysisSummaryTests(TestCase):
             ],
         }
 
+    def test_company_analysis_schemas_disallow_additional_object_properties(self):
+        def assert_closed_object_schemas(schema, path):
+            if not isinstance(schema, dict):
+                return
+            if schema.get("type") == "object":
+                self.assertIn(
+                    "additionalProperties",
+                    schema,
+                    f"{path} is missing additionalProperties in strict schema mode.",
+                )
+                self.assertIs(
+                    schema.get("additionalProperties"),
+                    False,
+                    f"{path} must set additionalProperties to False in strict schema mode.",
+                )
+                properties = schema.get("properties")
+                if isinstance(properties, dict):
+                    self.assertIn(
+                        "required",
+                        schema,
+                        f"{path} is missing required in strict schema mode.",
+                    )
+                    required = schema.get("required")
+                    self.assertIsInstance(
+                        required,
+                        list,
+                        f"{path}.required must be a list in strict schema mode.",
+                    )
+                    self.assertEqual(
+                        set(required),
+                        set(properties.keys()),
+                        f"{path}.required must include every key in properties in strict schema mode.",
+                    )
+            properties = schema.get("properties")
+            if isinstance(properties, dict):
+                for key, value in properties.items():
+                    assert_closed_object_schemas(value, f"{path}.properties.{key}")
+            items = schema.get("items")
+            if isinstance(items, dict):
+                assert_closed_object_schemas(items, f"{path}.items")
+            for key in ("allOf", "anyOf", "oneOf"):
+                variants = schema.get(key)
+                if isinstance(variants, list):
+                    for idx, variant in enumerate(variants):
+                        assert_closed_object_schemas(variant, f"{path}.{key}[{idx}]")
+
+        assert_closed_object_schemas(company_analysis_service.INITIAL_ANALYSIS_SCHEMA, "INITIAL_ANALYSIS_SCHEMA")
+        assert_closed_object_schemas(company_analysis_service.INCREMENTAL_ANALYSIS_SCHEMA, "INCREMENTAL_ANALYSIS_SCHEMA")
+
     def test_company_analysis_context_events_include_direction_and_horizon_relevance(self):
         self._create_seed_evidence()
 
@@ -753,7 +657,34 @@ class CompanyAnalysisSummaryTests(TestCase):
         self.assertIn(event.get("direction"), {"positive", "negative", "mixed", "neutral", "uncertain"})
         self.assertIn(event.get("horizon_relevance_5_20d"), {"high", "medium", "low", "uncertain"})
 
-    @patch("ai_chat.services.company_analysis._run_structured_llm")
+    def test_company_analysis_context_reuses_stored_report_summary_for_filing_events(self):
+        self._create_seed_evidence()
+        filing = CompanyIntelligenceItem.objects.filter(
+            company=self.company,
+            category=CompanyIntelligenceItem.CATEGORY_REPORTS,
+        ).first()
+        filing.report_summary = {
+            "summary": "Margin visibility improved after the filing.",
+            "reported_period": "Q1 2026",
+            "revenue_growth": "Revenue grew.",
+            "ebit_margin": "Margin expanded.",
+            "guidance_change": "Guidance unchanged.",
+            "key_segment_highlights": [],
+            "risks_softness": [],
+            "capital_return_debt_cash_comments": "",
+            "management_tone": "constructive",
+            "why_it_matters_5_20d": ["Guidance support matters near term."],
+        }
+        filing.report_summary_generated_at = timezone.now()
+        filing.save(update_fields=["report_summary", "report_summary_generated_at", "updated_at"])
+
+        context = company_analysis_service.get_company_analysis_context(self.company, "USD")
+
+        filing_event = next(row for row in context["company_events"] if row["type"] == "filing")
+        self.assertIn("Margin visibility improved", filing_event["why_it_matters"])
+        self.assertIn("Guidance support matters near term.", filing_event["why_it_matters"])
+
+    @patch("ai_chat.services.stock_overview_ai._run_structured_llm")
     def test_first_analysis_creates_summary_and_version(self, run_structured_llm_mock):
         self._create_seed_evidence()
         llm_payload = self._initial_llm_payload()
@@ -778,7 +709,7 @@ class CompanyAnalysisSummaryTests(TestCase):
         self.assertEqual(version.version_kind, CompanyAnalysisSummaryVersion.KIND_INITIAL_BASELINE)
         self.assertEqual(version.cutoff_end_date.isoformat(), "2026-04-10")
 
-    @patch("ai_chat.services.company_analysis._run_structured_llm")
+    @patch("ai_chat.services.stock_overview_ai._run_structured_llm")
     def test_subsequent_analysis_with_no_new_evidence_reuses_summary(self, run_structured_llm_mock):
         self._create_seed_evidence()
         run_structured_llm_mock.return_value = {
@@ -798,7 +729,7 @@ class CompanyAnalysisSummaryTests(TestCase):
         self.assertEqual(CompanyAnalysisSummaryVersion.objects.filter(summary=summary).count(), 1)
         run_structured_llm_mock.assert_not_called()
 
-    @patch("ai_chat.services.company_analysis._run_structured_llm")
+    @patch("ai_chat.services.stock_overview_ai._run_structured_llm")
     def test_subsequent_analysis_with_new_evidence_updates_from_post_cutoff_only(self, run_structured_llm_mock):
         self._create_seed_evidence()
         run_structured_llm_mock.return_value = {
@@ -840,11 +771,15 @@ class CompanyAnalysisSummaryTests(TestCase):
         self.assertEqual(updated.summary_version, 2)
         self.assertEqual(updated.rolling_cutoff_date.isoformat(), "2026-04-12")
         self.assertIn("Thesis improved", updated.rolling_thesis_summary)
+        self.assertIn("New filing improved confidence.", updated.rolling_what_changed)
+        self.assertIn("Better margin visibility", updated.rolling_new_catalysts)
+        self.assertIn("Macro demand uncertainty", updated.rolling_new_risks)
+        self.assertTrue(updated.rolling_most_relevant_evidence)
         self.assertEqual(CompanyAnalysisSummaryVersion.objects.filter(summary=updated).count(), 2)
         call_kwargs = run_structured_llm_mock.call_args.kwargs
         self.assertIn("New filing event", call_kwargs["user_prompt"])
 
-    @patch("ai_chat.services.company_analysis._run_structured_llm")
+    @patch("ai_chat.services.stock_overview_ai._run_structured_llm")
     def test_serialize_company_analysis_summary_returns_stable_payload(self, run_structured_llm_mock):
         self._create_seed_evidence()
         run_structured_llm_mock.return_value = {
@@ -861,56 +796,91 @@ class CompanyAnalysisSummaryTests(TestCase):
         self.assertEqual(serialized["summary_version"], 1)
         self.assertEqual(serialized["baseline"]["cutoff_date"], "2026-04-10")
         self.assertEqual(serialized["rolling"]["cutoff_date"], "2026-04-10")
+        self.assertIn("what_changed", serialized["rolling"])
+        self.assertIn("new_catalysts", serialized["rolling"])
+        self.assertIn("new_risks", serialized["rolling"])
+        self.assertIn("most_relevant_evidence", serialized["rolling"])
         self.assertIsInstance(serialized["rolling"]["latest_material_company_events"], list)
         self.assertTrue(serialized["updated_at"])
 
-    @patch("ai_chat.services.assistant.ensure_stock_memory_for_watchlist")
-    @patch("ai_chat.services.assistant.serialize_company_analysis_summary")
-    @patch("ai_chat.services.assistant.ensure_company_analysis_summary")
-    @patch("ai_chat.services.assistant.fetch_trade_transaction_page")
-    @patch("ai_chat.services.assistant.build_portfolio_summary")
-    @patch("ai_chat.services.assistant.build_home_ai_context")
-    def test_prediction_context_includes_company_analysis_by_ticker(
+    @patch("ai_chat.services.prediction_ai.context.fetch_recent_watchlist_additions")
+    @patch("ai_chat.services.prediction_ai.context.load_company_summaries_for_prediction")
+    @patch("ai_chat.services.prediction_ai.context.fetch_stock_memory_snapshot")
+    @patch("ai_chat.services.prediction_ai.context.fetch_portfolio_snapshot")
+    @patch("ai_chat.services.prediction_ai.context.fetch_watchlist_snapshot")
+    def test_prediction_context_uses_compact_stock_packets(
         self,
-        build_home_ai_context_mock,
-        build_portfolio_summary_mock,
-        fetch_trade_transaction_page_mock,
-        ensure_company_analysis_summary_mock,
-        serialize_company_analysis_summary_mock,
-        ensure_stock_memory_for_watchlist_mock,
+        fetch_watchlist_snapshot_mock,
+        fetch_portfolio_snapshot_mock,
+        fetch_stock_memory_snapshot_mock,
+        load_company_summaries_mock,
+        fetch_recent_watchlist_additions_mock,
     ):
-        build_home_ai_context_mock.return_value = {
+        fetch_watchlist_snapshot_mock.return_value = {
             "generated_at": "2026-04-16T12:00:00+00:00",
-            "stocks": [],
-            "aggregate": {"stock_count": 1},
+            "stocks": [
+                {
+                    "company": {"ticker": "ANL"},
+                    "latest_price": "50.00",
+                    "performance": {"1d": "-2.0", "1w": "1.0", "1m": "4.0", "3m": "8.0"},
+                    "valuation": {"forward_pe": "18.0"},
+                    "risk": {"beta": "1.1"},
+                    "recent_intelligence": {"news": [], "reports": [], "insider": []},
+                }
+            ],
         }
-        build_portfolio_summary_mock.return_value = {"available_cash": "1000.00"}
-        fetch_trade_transaction_page_mock.return_value = {"items": []}
-        ensure_company_analysis_summary_mock.return_value = object()
-        serialize_company_analysis_summary_mock.return_value = {"ticker": "ANL", "summary_version": 4}
-        ensure_stock_memory_for_watchlist_mock.return_value = {"ANL": {"ticker": "ANL"}}
+        fetch_portfolio_snapshot_mock.return_value = {
+            "portfolio": {"available_cash": "1000.00", "total_equity": "1000.00", "currency": "USD", "holdings": []},
+            "recent_transactions": [],
+        }
+        fetch_stock_memory_snapshot_mock.return_value = {"ANL": {"last_decision_type": "hold"}}
+        fetch_recent_watchlist_additions_mock.return_value = []
+        load_company_summaries_mock.return_value = {
+            "ANL": {
+                "ticker": "ANL",
+                "summary_version": 4,
+                "baseline": {
+                    "company_overview": "Analysis Company builds analytics software.",
+                    "business_model": "Subscription software.",
+                    "what_usually_moves_the_stock": ["earnings growth"],
+                    "key_risk_reward_drivers": ["renewal risk"],
+                    "sector_sensitivity": "Sensitive to software multiples.",
+                },
+                "rolling": {
+                    "thesis_state": "stable",
+                    "thesis_summary": "Stable thesis.",
+                    "latest_material_company_events": [],
+                    "latest_material_macro_events": [],
+                    "latest_causal_analysis": [],
+                },
+            }
+        }
 
         context = assistant_service._build_home_prediction_context(self.user, [self.company], "USD")
 
-        self.assertIn("company_analysis_by_ticker", context)
-        self.assertEqual(context["company_analysis_by_ticker"]["ANL"]["summary_version"], 4)
-        self.assertIn("decision_evidence_by_ticker", context)
-        self.assertEqual(context["decision_evidence_by_ticker"]["ANL"]["thesis_state"], "uncertain")
-        self.assertIn("stock_memory_by_ticker", context)
-        self.assertEqual(context["stock_memory_by_ticker"]["ANL"]["ticker"], "ANL")
+        fetch_watchlist_snapshot_mock.assert_called_once_with([self.company], "USD", fast_mode=False, force_refresh=True)
+        load_company_summaries_mock.assert_called_once_with([self.company], "USD", check_latest_news=True)
+        self.assertEqual(context["portfolio"]["available_cash"], "1000.00")
+        self.assertEqual(context["stocks"][0]["ticker"], "ANL")
+        self.assertEqual(context["stocks"][0]["static_overview"]["what_company_does"], "Analysis Company builds analytics software.")
+        self.assertEqual(context["stocks"][0]["rolling_thesis"]["state"], "stable")
 
-    @patch("ai_chat.services.company_analysis._run_structured_llm", side_effect=OpenAIChatError("down"))
-    def test_first_build_fallback_creates_minimal_summary_when_llm_unavailable(self, _run_structured_llm_mock):
-        summary = company_analysis_service.ensure_company_analysis_summary(self.company, "USD")
+    @patch("ai_chat.services.stock_overview_ai.fetch_company_intelligence", return_value={})
+    @patch("ai_chat.services.stock_overview_ai._run_structured_llm", side_effect=OpenAIChatError("down"))
+    def test_first_build_raises_and_does_not_save_summary_when_llm_unavailable(
+        self,
+        _run_structured_llm_mock,
+        _fetch_company_intelligence_mock,
+    ):
+        with self.assertRaises(OpenAIChatError) as raised:
+            company_analysis_service.ensure_company_analysis_summary(self.company, "USD")
 
-        self.assertIsNotNone(summary.pk)
-        self.assertEqual(summary.summary_version, 1)
-        self.assertTrue(summary.baseline_company_overview)
-        self.assertEqual(summary.model_name, "deterministic_fallback")
-        self.assertEqual(CompanyAnalysisSummaryVersion.objects.filter(summary=summary).count(), 1)
+        self.assertIn("Company analysis failed for ANL", str(raised.exception))
+        self.assertEqual(CompanyAnalysisSummary.objects.filter(company=self.company).count(), 0)
+        self.assertEqual(CompanyAnalysisSummaryVersion.objects.count(), 0)
 
-    @patch("ai_chat.services.company_analysis._run_structured_llm")
-    def test_incremental_update_preserves_previous_summary_when_llm_fails(self, run_structured_llm_mock):
+    @patch("ai_chat.services.stock_overview_ai._run_structured_llm")
+    def test_incremental_update_raises_and_preserves_existing_summary_when_llm_fails(self, run_structured_llm_mock):
         self._create_seed_evidence()
         run_structured_llm_mock.return_value = {
             "raw_response": "raw-json",
@@ -933,8 +903,193 @@ class CompanyAnalysisSummaryTests(TestCase):
         )
         run_structured_llm_mock.side_effect = OpenAIChatError("down")
 
-        preserved = company_analysis_service.ensure_company_analysis_summary(self.company, "USD")
+        with self.assertRaises(OpenAIChatError) as raised:
+            company_analysis_service.ensure_company_analysis_summary(self.company, "USD")
 
-        self.assertEqual(preserved.summary_version, initial_version)
-        self.assertEqual(preserved.rolling_thesis_summary, initial_rolling)
+        self.assertIn("Company analysis failed for ANL", str(raised.exception))
+        summary.refresh_from_db()
+        self.assertEqual(summary.summary_version, initial_version)
+        self.assertEqual(summary.rolling_thesis_summary, initial_rolling)
         self.assertEqual(CompanyAnalysisSummaryVersion.objects.filter(summary=summary).count(), 1)
+
+    @patch("ai_chat.services.stock_overview_ai.fetch_company_intelligence", return_value={})
+    def test_context_backfills_missing_item_dates(self, _fetch_company_intelligence_mock):
+        CompanyIntelligenceItem.objects.create(
+            company=self.company,
+            category=CompanyIntelligenceItem.CATEGORY_NEWS,
+            title="Date-missing item",
+            url="https://example.com/date-missing",
+            source="Example News",
+            item_date=None,
+            first_seen_at=timezone.now() - timedelta(days=3),
+        )
+
+        context = company_analysis_service.get_company_analysis_context(self.company, "USD")
+
+        self.assertTrue(context["company_events"])
+        self.assertTrue(context["company_events"][0].get("date"))
+
+    @patch("ai_chat.services.stock_overview_ai._run_structured_llm")
+    def test_prediction_summary_accessor_reuses_existing_without_incremental_refresh(self, run_structured_llm_mock):
+        self._create_seed_evidence()
+        run_structured_llm_mock.return_value = {
+            "raw_response": "raw-json",
+            "parsed_payload": self._initial_llm_payload(),
+            "model": "gpt-test",
+            "latency_ms": 111,
+        }
+        summary = company_analysis_service.ensure_company_analysis_summary(self.company, "USD")
+        run_structured_llm_mock.reset_mock()
+
+        reused = company_analysis_service.get_company_analysis_summary_for_prediction(self.company, "USD")
+
+        self.assertEqual(reused.pk, summary.pk)
+        run_structured_llm_mock.assert_not_called()
+
+    @patch("ai_chat.services.stock_overview_ai.fetch_company_intelligence", return_value={})
+    @patch("ai_chat.services.stock_overview_ai._run_structured_llm")
+    def test_prediction_summary_accessor_raises_when_missing(
+        self,
+        run_structured_llm_mock,
+        _fetch_company_intelligence_mock,
+    ):
+        with self.assertRaises(OpenAIChatError) as raised:
+            company_analysis_service.get_company_analysis_summary_for_prediction(self.company, "USD")
+
+        self.assertIn("no stored company overview exists", str(raised.exception))
+        run_structured_llm_mock.assert_not_called()
+
+
+class HomePredictionModuleRegressionTests(TestCase):
+    def _build_minimal_context(self):
+        return {
+            "portfolio": {
+                "available_cash": "1000.00",
+                "total_equity": "1000.00",
+                "holdings": [],
+            },
+            "watchlist_universe": [
+                {
+                    "company": {"ticker": "SVC", "sector": "Tech"},
+                    "latest_price": "123.45",
+                    "performance": {"1w": "1.0", "1m": "3.0", "3m": "8.0"},
+                    "valuation": {"forward_pe": "18.0"},
+                    "risk": {"beta": "1.2"},
+                    "recent_intelligence": {"news": [], "reports": [], "insider": []},
+                }
+            ],
+            "stock_memory_by_ticker": {},
+            "decision_evidence_by_ticker": {},
+            "recent_watchlist_additions": [],
+            "policy": {"holding_horizon_days": {"min": 5, "max": 20}},
+        }
+
+    def test_normalize_key_factors_uses_fallback_when_llm_factors_are_empty(self):
+        normalized = _normalize_key_factors(
+            [],
+            fallback=[
+                "NVDA: 2026-04-10 filing raised guidance (positive, high relevance)",
+                "EVO: 2026-04-09 launch update supports near-term demand (positive, medium relevance)",
+            ],
+        )
+
+        self.assertEqual(len(normalized), 2)
+        self.assertIn("NVDA:", normalized[0])
+        self.assertIn("EVO:", normalized[1])
+
+    def test_constraint_state_reserve_policy_uses_cash_or_equity_floor(self):
+        context = self._build_minimal_context()
+        context["portfolio"]["available_cash"] = "1000.00"
+        context["portfolio"]["total_equity"] = "10000.00"
+
+        state = build_constraint_state(context)
+
+        self.assertEqual(state["reserve_cash"], Decimal("500.00"))
+        self.assertEqual(state["investable_cash"], Decimal("500.00"))
+
+    def test_enforced_plan_rejects_invalid_llm_buy_ticker(self):
+        state = build_constraint_state(self._build_minimal_context())
+        llm_payload = {
+            "summary": "Try buy outside universe",
+            "recommendation": {
+                "title": "Buy unknown",
+                "action_type": "buy",
+                "actions": [{"ticker": "XXXX", "action": "buy"}],
+            },
+        }
+
+        plan = enforce_llm_recommendation(llm_payload, state)
+
+        self.assertEqual(plan["action_type"], "no_action")
+        self.assertEqual(plan["actions"][0]["ticker"], "CASH")
+
+    def test_enforced_plan_buy_sizes_whole_shares(self):
+        state = build_constraint_state(self._build_minimal_context())
+        llm_payload = {
+            "summary": "Buy SVC",
+            "recommendation": {
+                "title": "Add SVC",
+                "action_type": "buy",
+                "actions": [{"ticker": "SVC", "action": "buy"}],
+            },
+        }
+
+        plan = enforce_llm_recommendation(llm_payload, state)
+
+        self.assertEqual(plan["action_type"], "buy")
+        self.assertEqual(plan["actions"][0]["ticker"], "SVC")
+        self.assertEqual(plan["actions"][0]["quantity"], "2")
+
+    def test_rendered_payload_preserves_enforced_actions_and_compact_llm_fields(self):
+        enforced_plan = {
+            "summary": "Portfolio concentration is low.",
+            "title": "Add SVC",
+            "action_type": "buy",
+            "actions": [{"ticker": "SVC", "action": "buy", "quantity": "7"}],
+            "action_summary": "Buy 7 SVC",
+            "reason": "buy",
+            "holding_horizon_note": "This recommendation is optimized for a 5-20 day swing-trade holding window.",
+            "cash": {
+                "available_now": "1000.00",
+                "sell_proceeds": "0.00",
+                "buy_spend": "864.15",
+                "projected_cash_end": "135.85",
+                "reserve_cash": "100.00",
+            },
+        }
+        llm_payload = json.loads(
+            json.dumps(
+                {
+                    "recommendation": {
+                        "action_type": "buy",
+                        "actions": [{"ticker": "SVC", "action": "buy"}],
+                        "summary": "Buy setup is stronger than staying in cash.",
+                        "why_this_action": "Fresh evidence supports adding SVC.",
+                        "why_not_the_alternatives": "Holding cash has weaker expected upside.",
+                        "key_evidence": ["SVC has the clearest setup in the current context."],
+                        "main_risk": "Risk",
+                        "what_would_change_my_view": ["Change"],
+                    },
+                    "new_prediction_thesis": {
+                        "state": "buy",
+                        "summary": "SVC is the active buy candidate.",
+                        "portfolio_watch_triggers": ["SVC setup weakens"],
+                    },
+                    "per_stock_thesis_updates": [
+                        {
+                            "ticker": "SVC",
+                            "state": "improving",
+                            "summary": "Setup improved.",
+                            "watch_triggers": ["momentum fades"],
+                        }
+                    ],
+                }
+            )
+        )
+
+        payload = build_prediction_payload(enforced_plan=enforced_plan, llm_payload=llm_payload)
+
+        self.assertEqual(payload["recommendation"]["actions"][0]["ticker"], "SVC")
+        self.assertEqual(payload["recommendation"]["actions"][0]["quantity"], "7")
+        self.assertEqual(payload["recommendation"]["key_evidence"][0], "SVC has the clearest setup in the current context.")
+        self.assertEqual(payload["new_prediction_thesis"]["state"], "buy")

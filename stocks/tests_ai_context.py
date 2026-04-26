@@ -118,3 +118,42 @@ class AIContextBuilderTests(TestCase):
             StockAISummary.objects.filter(currency="USD").count(),
             2,
         )
+
+    @patch("stocks.services.ai_context.converted_quote_for_company")
+    def test_stock_ai_context_refreshes_when_new_intelligence_arrives(
+        self,
+        converted_quote_for_company_mock,
+    ):
+        converted_quote_for_company_mock.return_value = {
+            "current_price": 144.5,
+            "source_currency": "USD",
+            "previous_close": 143.0,
+            "change_price": 1.5,
+            "change_percent": 1.05,
+        }
+
+        first_context = build_stock_ai_context(self.company_a, "USD")
+        self.assertEqual(
+            first_context["recent_intelligence"]["reports"][0]["title"],
+            "Alpha annual report 2025",
+        )
+        first_refresh = StockAISummary.objects.get(company=self.company_a, currency="USD").refreshed_at
+        self.assertIsNotNone(first_refresh)
+
+        CompanyIntelligenceItem.objects.create(
+            company=self.company_a,
+            category=CompanyIntelligenceItem.CATEGORY_REPORTS,
+            title="Alpha annual report 2026",
+            url="https://example.com/alpha-report-2026",
+            source="Company IR",
+            item_date=date(2026, 4, 17),
+        )
+
+        second_context = build_stock_ai_context(self.company_a, "USD")
+        self.assertEqual(
+            second_context["recent_intelligence"]["reports"][0]["title"],
+            "Alpha annual report 2026",
+        )
+        refreshed = StockAISummary.objects.get(company=self.company_a, currency="USD").refreshed_at
+        self.assertIsNotNone(refreshed)
+        self.assertGreaterEqual(refreshed, first_refresh)

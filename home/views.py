@@ -61,5 +61,3 @@ def home_view(request):
             "selected_currency": target_currency,
         },
     )
-
-    

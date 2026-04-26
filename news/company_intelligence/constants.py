@@ -43,9 +43,9 @@ REPORT_KEYWORDS = (
     "budget",
     "capital markets day",
     "delarsrapport",
-    "delÃ¥rsrapport",
+    "delÃƒÂ¥rsrapport",
     "arsredovisning",
-    "Ã¥rsredovisning",
+    "ÃƒÂ¥rsredovisning",
     "bokslut",
 )
 UPDATE_KEYWORDS = (
@@ -75,9 +75,9 @@ GENERIC_ITEM_TITLES = GENERIC_UPDATE_TITLES | {
     "manage services",
     "manage vendors",
     "next",
-    "next Â»",
+    "next Ã‚Â»",
     "previous",
-    "previous Â»",
+    "previous Ã‚Â»",
     "reports",
     "report",
     "regulatory",
@@ -188,7 +188,7 @@ DATE_VALUE_REGEX = (
 )
 TITLE_DATE_PREFIX_RE = re.compile(
     rf"^(?:(?:published|publication\s+date|posted|released|date)\s*[:\-]\s*)?"
-    rf"(?P<date>{DATE_VALUE_REGEX})(?P<separator>\s+|[|:;\-Ã¢â‚¬â€œÃ¢â‚¬â€]\s*)",
+    rf"(?P<date>{DATE_VALUE_REGEX})(?P<separator>\s+|[|:;\-ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â]\s*)",
     re.IGNORECASE,
 )
 CONTEXTUAL_DATE_RE = re.compile(

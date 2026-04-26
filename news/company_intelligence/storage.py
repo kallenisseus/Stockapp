@@ -50,7 +50,7 @@ def parse_item_date(value):
 
 
 def serialize_intelligence_item(item):
-    return {
+    payload = {
         "id": item.id,
         "title": item.title,
         "url": item.url,
@@ -58,6 +58,10 @@ def serialize_intelligence_item(item):
         "source": item.source,
         "form": item.form_label or None,
     }
+    if item.category == INTELLIGENCE_CATEGORY_REPORTS:
+        payload["report_excerpt"] = item.report_excerpt or ""
+        payload["report_summary"] = item.report_summary or {}
+    return payload
 
 
 def _item_identity(item):
@@ -81,11 +85,26 @@ def upsert_company_intelligence_items(company, category, items):
     if not deduped_by_url:
         return 0
 
+    existing_dates_by_url = {
+        row["url"]: row["item_date"]
+        for row in CompanyIntelligenceItem.objects.filter(
+            company=company,
+            category=normalized_category,
+            url__in=list(deduped_by_url.keys()),
+        ).values("url", "item_date")
+    }
+
     objects = []
     for url_key, item in deduped_by_url.items():
         title = (item.get("title") or "").strip()
         if not title:
             continue
+
+        parsed_item_date = (
+            parse_item_date(item.get("date"))
+            or existing_dates_by_url.get(url_key)
+            or now.date()
+        )
 
         objects.append(
             CompanyIntelligenceItem(
@@ -95,7 +114,7 @@ def upsert_company_intelligence_items(company, category, items):
                 url=url_key,
                 source=(item.get("source") or "").strip(),
                 form_label=(item.get("form") or "").strip(),
-                item_date=parse_item_date(item.get("date")),
+                item_date=parsed_item_date,
                 first_seen_at=now,
                 last_seen_at=now,
             )

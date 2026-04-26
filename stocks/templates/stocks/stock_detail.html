@@ -145,9 +145,26 @@
         <div class="stock-side-stack">
             <div class="card stock-feed-card stock-primary-card">
                 <div class="card-header navbar-custom text-white">
-                    <span>{% trans "News And Filings" %}</span>
+                    <span>{% trans "Information and News" %}</span>
                 </div>
                 <div class="card-body intelligence-body">
+                    <details class="signal-group" id="overview-group">
+                        <summary>
+                            <span class="signal-group__title">{% trans "Overview" %}</span>
+                            <span class="signal-group__meta">
+                                <span class="signal-group__chevron" aria-hidden="true">&#9662;</span>
+                            </span>
+                        </summary>
+                        <div id="overview-scroll" class="signal-group__content">
+                            <div id="overview-loading" class="signal-loading">
+                                <span class="signal-loading__line signal-loading__line--lg"></span>
+                                <span class="signal-loading__line signal-loading__line--md"></span>
+                                <span class="signal-loading__line signal-loading__line--sm"></span>
+                            </div>
+                            <div id="overview-content" class="is-hidden"></div>
+                        </div>
+                    </details>
+
                     <details class="signal-group" id="reports-group">
                         <summary>
                             <span class="signal-group__title">{% trans "Reports Filings" %}</span>
@@ -260,6 +277,7 @@
     data-empty-news-label="{% trans 'No company news was found yet.' %}"
     data-empty-insider-label="{% trans 'No insider trading filings were found for this company.' %}"
     data-empty-reports-label="{% trans 'No quarterly, half-year, annual, or filing links were found yet.' %}"
+    data-empty-overview-label="{% trans 'No company overview was available yet.' %}"
     data-no-more-items-label="{% trans 'No more items.' %}"
     data-load-more-failed-label="{% trans 'Could not load more items right now.' %}"
 ></div>

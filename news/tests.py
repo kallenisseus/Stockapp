@@ -9,6 +9,8 @@ from django.utils import timezone
 
 from news.global_intelligence.fetcher import refresh_global_intelligence_if_stale
 from news.models import GlobalIntelligenceItem
+from search.models import Company
+from ai_chat.services.report_summary_ai.store import ensure_report_summaries
 from .services import (
     _company_names_match,
     _extract_page_items,
@@ -100,7 +102,7 @@ class GenericItemTitleTests(SimpleTestCase):
         self.assertTrue(_is_generic_item_title("Investor News"))
         self.assertTrue(_is_generic_item_title("SV"))
         self.assertTrue(_is_generic_item_title("Regulatory"))
-        self.assertTrue(_is_generic_item_title("Next »"))
+        self.assertTrue(_is_generic_item_title("Next Â»"))
         self.assertTrue(_is_generic_item_title("Manage services"))
         self.assertTrue(_is_generic_item_title("Manage vendors"))
         self.assertTrue(_is_generic_item_title("2026"))
@@ -143,22 +145,22 @@ class SwedishInsiderSourceTests(SimpleTestCase):
         <table>
             <tr>
                 <th>Publiceringsdatum</th><th>Emittent</th><th>Person</th><th>Befattning</th>
-                <th>Närstående</th><th>Karaktär</th><th>Instrumentnamn</th><th>Instrumenttyp</th>
+                <th>NÃ¤rstÃ¥ende</th><th>KaraktÃ¤r</th><th>Instrumentnamn</th><th>Instrumenttyp</th>
                 <th>ISIN</th><th>Transaktionsdatum</th><th>Volym</th><th>Volymsenhet</th>
                 <th>Pris</th><th>Valuta</th><th>Status</th><th>Detaljer</th>
             </tr>
             <tr>
-                <td>2026-02-23</td><td>Evolution AB (publ)</td><td>Jens Von Bahr</td><td>Styrelseordförande</td>
-                <td>Ja</td><td>Pantsättning</td><td>Evolution AB</td><td>Aktie</td>
+                <td>2026-02-23</td><td>Evolution AB (publ)</td><td>Jens Von Bahr</td><td>StyrelseordfÃ¶rande</td>
+                <td>Ja</td><td>PantsÃ¤ttning</td><td>Evolution AB</td><td>Aktie</td>
                 <td>SE0012673267</td><td>2026-02-19</td><td>13 539 476</td><td>Antal</td>
                 <td>0,00</td><td>SEK</td><td></td>
-                <td><a href="/Publiceringsklient/sv-SE/Rapportsammanstallning/Index/A003W403-1?sokfunktion=Insyn">Anmälan</a></td>
+                <td><a href="/Publiceringsklient/sv-SE/Rapportsammanstallning/Index/A003W403-1?sokfunktion=Insyn">AnmÃ¤lan</a></td>
             </tr>
             <tr>
                 <td>2026-02-23</td><td>Another Issuer AB</td><td>Wrong Person</td><td>Styrelseledamot</td>
-                <td></td><td>Förvärv</td><td>Another</td><td>Aktie</td><td>SE0000000000</td>
+                <td></td><td>FÃ¶rvÃ¤rv</td><td>Another</td><td>Aktie</td><td>SE0000000000</td>
                 <td>2026-02-19</td><td>10</td><td>Antal</td><td>10,00</td><td>SEK</td><td></td>
-                <td><a href="/wrong">Anmälan</a></td>
+                <td><a href="/wrong">AnmÃ¤lan</a></td>
             </tr>
         </table>
         """
@@ -170,9 +172,9 @@ class SwedishInsiderSourceTests(SimpleTestCase):
         self.assertEqual(len(payload), 1)
         self.assertEqual(payload[0]["source"], "FI PDMR")
         self.assertEqual(payload[0]["date"], "2026-02-19")
-        self.assertEqual(payload[0]["form"], "Styrelseordförande")
+        self.assertEqual(payload[0]["form"], "StyrelseordfÃ¶rande")
         self.assertIn("Jens Von Bahr", payload[0]["title"])
-        self.assertIn("Pantsättning", payload[0]["title"])
+        self.assertIn("PantsÃ¤ttning", payload[0]["title"])
         self.assertTrue(payload[0]["url"].startswith("https://marknadssok.fi.se/"))
 
 
@@ -259,3 +261,103 @@ class GlobalIntelligenceRefreshTests(TestCase):
         self.assertEqual(result["reason"], "updated")
         self.assertEqual(result["updated_rows"], 5)
         refresh_mock.assert_called_once()
+
+
+class ReportSummaryIngestionTests(TestCase):
+    def setUp(self):
+        self.company = Company.objects.create(
+            ticker="EVO",
+            name="Evolution AB",
+            sector="Gaming",
+            market="Nasdaq Stockholm",
+            country="Sweden",
+        )
+
+    @patch("ai_chat.services.report_summary_ai.service.openai_chat_completion")
+    @patch("ai_chat.services.report_summary_ai.extract.request_get")
+    def test_report_summaries_are_persisted_on_report_rows(self, request_get_mock, openai_chat_completion_mock):
+        row = self.company.intelligence_items.create(
+            category="reports",
+            title="Evolution Q1 2026 Report",
+            url="https://example.com/evo-q1-2026.html",
+            source="Company website",
+            item_date="2026-04-20",
+        )
+        request_get_mock.return_value = SimpleNamespace(
+            text=(
+                "<html><body>"
+                "<h1>Evolution Q1 2026 Report</h1>"
+                "<p>Revenue increased 18 percent year over year.</p>"
+                "<p>EBIT margin improved to 32 percent.</p>"
+                "<p>Guidance was maintained for the full year.</p>"
+                "</body></html>"
+            ),
+            content=b"",
+            headers={"Content-Type": "text/html"},
+        )
+        openai_chat_completion_mock.return_value = {
+            "answer": """
+            {
+              "summary": "Revenue and margin improved while guidance was maintained.",
+              "reported_period": "Q1 2026",
+              "revenue_growth": "Revenue increased 18 percent year over year.",
+              "ebit_margin": "EBIT margin improved to 32 percent.",
+              "guidance_change": "Guidance was maintained for the full year.",
+              "key_segment_highlights": ["Live casino demand remained strong."],
+              "risks_softness": ["No major softness was highlighted."],
+              "capital_return_debt_cash_comments": "Cash generation remained solid.",
+              "management_tone": "constructive",
+              "why_it_matters_5_20d": ["Maintained guidance supports the near-term thesis."]
+            }
+            """,
+            "model": "gpt-test",
+        }
+
+        updated = ensure_report_summaries(self.company)
+        row.refresh_from_db()
+
+        self.assertEqual(updated, 1)
+        self.assertEqual(row.report_summary["reported_period"], "Q1 2026")
+        self.assertIn("Revenue and margin improved", row.report_summary["summary"])
+        self.assertTrue(row.report_summary_generated_at)
+        self.assertTrue(row.report_excerpt)
+
+    @patch("ai_chat.services.report_summary_ai.store.build_report_summary_payload")
+    def test_report_summary_pass_is_capped_per_run(self, build_report_summary_payload_mock):
+        newer = self.company.intelligence_items.create(
+            category="reports",
+            title="Newer report",
+            url="https://example.com/newer-report",
+            source="Company website",
+            item_date="2026-04-21",
+        )
+        older = self.company.intelligence_items.create(
+            category="reports",
+            title="Older report",
+            url="https://example.com/older-report",
+            source="Company website",
+            item_date="2026-04-20",
+        )
+        build_report_summary_payload_mock.return_value = {
+            "excerpt": "excerpt",
+            "summary": {
+                "summary": "summary",
+                "reported_period": "Q1 2026",
+                "revenue_growth": "",
+                "ebit_margin": "",
+                "guidance_change": "",
+                "key_segment_highlights": [],
+                "risks_softness": [],
+                "capital_return_debt_cash_comments": "",
+                "management_tone": "neutral",
+                "why_it_matters_5_20d": ["summary"],
+            },
+        }
+
+        updated = ensure_report_summaries(self.company, max_reports=1)
+        newer.refresh_from_db()
+        older.refresh_from_db()
+
+        self.assertEqual(updated, 1)
+        self.assertTrue(newer.report_summary_generated_at)
+        self.assertFalse(bool(older.report_summary_generated_at))

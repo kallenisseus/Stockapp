@@ -2,6 +2,7 @@ from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
 from news.models import CompanyIntelligenceItem
@@ -80,9 +81,24 @@ def _recent_intelligence_by_category(company, category):
                 "source": row.source,
                 "form": row.form_label or None,
                 "date": row.item_date.isoformat() if row.item_date else None,
+                "report_summary": row.report_summary if category == CompanyIntelligenceItem.CATEGORY_REPORTS else None,
+                "report_excerpt": row.report_excerpt if category == CompanyIntelligenceItem.CATEGORY_REPORTS else "",
             }
         )
     return payload
+
+
+def _latest_intelligence_updated_at(company):
+    return CompanyIntelligenceItem.objects.filter(company=company).aggregate(
+        latest_updated_at=Max("updated_at")
+    )["latest_updated_at"]
+
+
+def _has_new_intelligence_since_refresh(company, refreshed_at):
+    if refreshed_at is None:
+        return False
+    latest_updated_at = _latest_intelligence_updated_at(company)
+    return latest_updated_at is not None and latest_updated_at > refreshed_at
 
 
 def _compute_period_return(company, days, target_currency):
@@ -128,6 +144,37 @@ def _compute_period_return(company, days, target_currency):
     return _quantize_decimal(pct, places=2)
 
 
+def _latest_daily_close(company, target_currency):
+    latest_bar = (
+        StoredPriceBar.objects.filter(
+            company=company,
+            granularity=StoredPriceBar.GRANULARITY_DAILY,
+        )
+        .order_by("-bar_date")
+        .first()
+    )
+    if latest_bar is None:
+        return None, None
+    close = _convert_decimal_amount(
+        Decimal(str(latest_bar.close)),
+        latest_bar.source_currency,
+        target_currency,
+        places=4,
+    )
+    return close, latest_bar.bar_date
+
+
+def _compute_live_one_day_move(company, target_currency, latest_price):
+    """Estimate latest 1-day move using current quote vs latest stored daily close."""
+    if latest_price is None:
+        return None, None, None
+    last_close, last_close_date = _latest_daily_close(company, target_currency)
+    if last_close is None or last_close == 0:
+        return None, None, None
+    pct = ((latest_price - last_close) / last_close) * Decimal("100")
+    return _quantize_decimal(pct, places=2), last_close, last_close_date
+
+
 def _build_risk_summary(metric_snapshot):
     if not metric_snapshot:
         return "Limited risk context because recent metric snapshots are missing."
@@ -153,7 +200,7 @@ def _build_risk_summary(metric_snapshot):
 
 def _build_summary_text(company, latest_price, performance, metrics, intelligence):
     perf_parts = []
-    for label, key in (("1w", "1w"), ("1m", "1m"), ("3m", "3m")):
+    for label, key in (("1d", "1d"), ("1w", "1w"), ("1m", "1m"), ("3m", "3m")):
         value = performance.get(key)
         if value is None:
             continue
@@ -170,7 +217,16 @@ def _build_summary_text(company, latest_price, performance, metrics, intelligenc
         valuation_bits.append(f"P/B {metrics['price_to_book']:.2f}")
     valuation_text = ", ".join(valuation_bits) if valuation_bits else "valuation multiples unavailable"
 
-    newest_report = intelligence["reports"][0]["title"] if intelligence["reports"] else "no recent filing title"
+    if intelligence["reports"]:
+        newest_report_row = intelligence["reports"][0]
+        report_takeaway = ((newest_report_row.get("report_summary") or {}).get("summary") or "").strip()
+        newest_report = (
+            f"{newest_report_row['title']} ({report_takeaway})"
+            if report_takeaway
+            else newest_report_row["title"]
+        )
+    else:
+        newest_report = "no recent filing title"
     newest_news = intelligence["news"][0]["title"] if intelligence["news"] else "no recent news title"
     price_text = f"{latest_price}" if latest_price is not None else "price unavailable"
     return (
@@ -191,7 +247,9 @@ def build_stock_summary_payload(company, target_currency):
         except Exception:
             latest_price = None
 
+    one_day_live, last_close, last_close_date = _compute_live_one_day_move(company, target_currency, latest_price)
     performance = {
+        "1d": one_day_live if one_day_live is not None else _compute_period_return(company, 1, target_currency),
         "1w": _compute_period_return(company, 7, target_currency),
         "1m": _compute_period_return(company, 30, target_currency),
         "3m": _compute_period_return(company, 90, target_currency),
@@ -222,9 +280,14 @@ def build_stock_summary_payload(company, target_currency):
         "currency": target_currency,
         "latest_price": _decimal_to_string(latest_price, places=4) if latest_price is not None else None,
         "performance": {
+            "1d": _decimal_to_string(performance["1d"]) if performance["1d"] is not None else None,
             "1w": _decimal_to_string(performance["1w"]) if performance["1w"] is not None else None,
             "1m": _decimal_to_string(performance["1m"]) if performance["1m"] is not None else None,
             "3m": _decimal_to_string(performance["3m"]) if performance["3m"] is not None else None,
+        },
+        "price_reference": {
+            "last_close": _decimal_to_string(last_close, places=4) if last_close is not None else None,
+            "last_close_date": last_close_date.isoformat() if last_close_date else None,
         },
         "valuation": {
             "trailing_pe": latest_metrics.get("trailing_pe"),
@@ -237,6 +300,7 @@ def build_stock_summary_payload(company, target_currency):
             "dividend_yield": latest_metrics.get("dividend_yield"),
         },
         "growth": {
+            "one_day_return_pct": _decimal_to_string(performance["1d"]) if performance["1d"] is not None else None,
             "one_month_return_pct": _decimal_to_string(performance["1m"]) if performance["1m"] is not None else None,
             "three_month_return_pct": _decimal_to_string(performance["3m"]) if performance["3m"] is not None else None,
         },
@@ -267,22 +331,41 @@ def refresh_stock_ai_summary(company, target_currency):
     return summary
 
 
-def get_or_build_stock_ai_summary(company, target_currency):
-    """Return a recent summary cache entry, rebuilding it when stale or missing."""
-    normalized_currency = normalize_target_currency(target_currency)
-    summary = (
+def _latest_stock_ai_summary(company, normalized_currency):
+    return (
         StockAISummary.objects.filter(company=company, currency=normalized_currency)
         .order_by("-refreshed_at", "-id")
         .first()
     )
-    if summary and summary.refreshed_at and timezone.now() - summary.refreshed_at <= SUMMARY_STALE_AFTER:
-        return summary
+
+
+def get_or_build_stock_ai_summary(company, target_currency, *, force_refresh=False):
+    """Return a recent summary cache entry, rebuilding it when stale/missing.
+
+    When `force_refresh=True`, always rebuild from latest available quote/metrics.
+    """
+    normalized_currency = normalize_target_currency(target_currency)
+    if force_refresh:
+        return refresh_stock_ai_summary(company, normalized_currency)
+
+    summary = _latest_stock_ai_summary(company, normalized_currency)
+    if summary and summary.refreshed_at:
+        is_fresh = timezone.now() - summary.refreshed_at <= SUMMARY_STALE_AFTER
+        has_new_intelligence = _has_new_intelligence_since_refresh(company, summary.refreshed_at)
+        if is_fresh and not has_new_intelligence:
+            return summary
     return refresh_stock_ai_summary(company, normalized_currency)
 
 
-def build_stock_ai_context(company, target_currency):
+def build_stock_ai_context(company, target_currency, *, fast_mode=False, force_refresh=False):
     """Context builder for stock-specific AI questions."""
-    summary = get_or_build_stock_ai_summary(company, target_currency)
+    normalized_currency = normalize_target_currency(target_currency)
+    if force_refresh:
+        summary = refresh_stock_ai_summary(company, normalized_currency)
+    else:
+        summary = _latest_stock_ai_summary(company, normalized_currency) if fast_mode else None
+        if summary is None:
+            summary = get_or_build_stock_ai_summary(company, normalized_currency)
     payload = summary.summary_payload or {}
     return {
         "generated_at": timezone.now().isoformat(),
@@ -294,17 +377,23 @@ def build_stock_ai_context(company, target_currency):
         "profitability": payload.get("profitability", {}),
         "growth": payload.get("growth", {}),
         "risk": payload.get("risk", {}),
+        "price_reference": payload.get("price_reference", {}),
         "recent_intelligence": payload.get("recent_intelligence", {}),
         "summary": payload.get("ai_summary", ""),
     }
 
 
-def build_home_ai_context(companies, target_currency):
+def build_home_ai_context(companies, target_currency, *, fast_mode=False, force_refresh=False):
     """Context builder for homepage AI, composed from compact per-stock summaries."""
     normalized_currency = normalize_target_currency(target_currency)
     summaries = []
     for company in companies:
-        summary = get_or_build_stock_ai_summary(company, normalized_currency)
+        if force_refresh:
+            summary = refresh_stock_ai_summary(company, normalized_currency)
+        else:
+            summary = _latest_stock_ai_summary(company, normalized_currency) if fast_mode else None
+            if summary is None:
+                summary = get_or_build_stock_ai_summary(company, normalized_currency)
         payload = summary.summary_payload or {}
         summaries.append(payload)
 

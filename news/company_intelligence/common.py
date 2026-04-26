@@ -303,6 +303,8 @@ def is_generic_item_title(title):
         return True
     if len(tokens) <= 2 and tokens[0] in {"manage", "read", "see", "view"}:
         return True
+    if tokens[0] in {"next", "prev", "previous"}:
+        return True
     return all(token in GENERIC_ITEM_WORDS for token in tokens)
 
 

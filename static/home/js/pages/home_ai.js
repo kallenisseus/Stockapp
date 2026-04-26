@@ -94,7 +94,16 @@
                 : action.includes("sell") || action.includes("trim")
                     ? "home-prediction-chip--sell"
                     : "home-prediction-chip--hold";
-            return `<span class="home-prediction-chip ${actionClass}">${action.toUpperCase()} ${ticker} ${quantity}</span>`;
+            const actionLabel = action.includes("trim")
+                ? `TRIM ${ticker}: sell ${quantity} share(s)`
+                : action.includes("sell")
+                    ? `SELL ${ticker}: sell ${quantity} share(s)`
+                    : action.includes("buy")
+                        ? `BUY ${ticker}: buy ${quantity} share(s)`
+                        : action.includes("hold")
+                            ? `HOLD ${ticker}: keep ${quantity} share(s)`
+                            : `${action.toUpperCase()} ${ticker}: ${quantity} share(s)`;
+            return `<span class="home-prediction-chip ${actionClass}">${actionLabel}</span>`;
         }).filter(Boolean).join("");
     };
 
@@ -128,42 +137,51 @@
             return "";
         }
 
-        const summary = escapeHtml(prediction.summary || "");
         const disclaimer = escapeHtml(prediction.disclaimer || "");
         const recommendation = (prediction.recommendation && typeof prediction.recommendation === "object")
             ? prediction.recommendation
             : {};
-        const alternativeComparison = escapeHtml(recommendation.alternative_comparison || "");
-        const newStocksReview = escapeHtml(recommendation.new_stocks_review || "");
-        const holdingHorizonNote = escapeHtml(recommendation.holding_horizon_note || "");
+        const thesis = (prediction.new_prediction_thesis && typeof prediction.new_prediction_thesis === "object")
+            ? prediction.new_prediction_thesis
+            : {};
+        const stockUpdates = Array.isArray(prediction.per_stock_thesis_updates)
+            ? prediction.per_stock_thesis_updates
+            : [];
+        const stockUpdateHtml = stockUpdates.length
+            ? `<ul class="home-prediction-factor-list">${stockUpdates.map((row) => {
+                const ticker = escapeHtml(row?.ticker || "");
+                const state = escapeHtml(row?.state || "uncertain");
+                const summaryText = escapeHtml(row?.summary || "");
+                return `<li><strong>${ticker}</strong> ${state}: ${summaryText}</li>`;
+            }).join("")}</ul>`
+            : "";
 
         return `
-            <p class="home-prediction-summary">${summary}</p>
+            <p class="home-prediction-summary">${escapeHtml(recommendation.summary || "")}</p>
             <section class="home-prediction-primary">
                 <h4 class="home-prediction-heading">Recommendation</h4>
-                <p class="home-prediction-title">${escapeHtml(recommendation.title || "Recommendation")}</p>
+                <p class="home-prediction-title">${escapeHtml(String(recommendation.action_type || "hold").replaceAll("_", " ").toUpperCase())}</p>
                 <div class="home-prediction-actions">${renderPredictionActions(recommendation.actions)}</div>
             </section>
             <section class="home-prediction-primary">
                 <h5 class="home-prediction-subheading">Why this view</h5>
-                <p class="home-prediction-paragraph">${escapeHtml(recommendation.why_this_is_good || "")}</p>
-                <p class="home-prediction-paragraph">${escapeHtml(recommendation.portfolio_logic || "")}</p>
-                <p class="home-prediction-paragraph">${escapeHtml(recommendation.why_now || "")}</p>
-                ${holdingHorizonNote ? `<p class="home-prediction-paragraph"><strong>Holding window:</strong> ${holdingHorizonNote}</p>` : ""}
-                ${alternativeComparison ? `<p class="home-prediction-paragraph"><strong>Compared alternatives:</strong> ${alternativeComparison}</p>` : ""}
-                ${newStocksReview ? `<p class="home-prediction-paragraph"><strong>New stocks check:</strong> ${newStocksReview}</p>` : ""}
+                <p class="home-prediction-paragraph">${escapeHtml(recommendation.why_this_action || "")}</p>
+                <p class="home-prediction-paragraph"><strong>Why not alternatives:</strong> ${escapeHtml(recommendation.why_not_the_alternatives || "")}</p>
             </section>
             <section class="home-prediction-primary">
-                <h5 class="home-prediction-subheading">Key factors used</h5>
-                ${renderPredictionFactors(recommendation.key_factors_used)}
-                <div class="home-prediction-meta">
-                    <span class="home-prediction-confidence">Confidence: ${escapeHtml(recommendation.confidence || "Medium")}</span>
-                </div>
+                <h5 class="home-prediction-subheading">Key evidence</h5>
+                ${renderPredictionFactors(recommendation.key_evidence)}
             </section>
             <section class="home-prediction-risk">
                 <h5 class="home-prediction-subheading">Risk and review trigger</h5>
                 <p class="home-prediction-paragraph"><strong>Main risk:</strong> ${escapeHtml(recommendation.main_risk || "")}</p>
-                <p class="home-prediction-paragraph"><strong>What would change the view:</strong> ${escapeHtml(recommendation.what_would_change_my_view || "")}</p>
+                <div class="home-prediction-paragraph"><strong>What would change the view:</strong>${renderPredictionFactors(recommendation.what_would_change_my_view)}</div>
+            </section>
+            <section class="home-prediction-primary">
+                <h5 class="home-prediction-subheading">Prediction thesis</h5>
+                <p class="home-prediction-paragraph"><strong>${escapeHtml(thesis.state || "")}</strong> ${escapeHtml(thesis.summary || "")}</p>
+                ${renderPredictionFactors(thesis.portfolio_watch_triggers)}
+                ${stockUpdateHtml}
             </section>
             ${disclaimer ? `<p class="home-prediction-disclaimer">${disclaimer}</p>` : ""}
         `;
@@ -175,10 +193,10 @@
         }
         const recommendation = prediction.recommendation || {};
         return [
-            prediction.summary || "",
-            recommendation.title || "",
+            recommendation.summary || "",
+            recommendation.action_type || "",
             recommendation.action_summary || "",
-            recommendation.why_this_is_good || "",
+            recommendation.why_this_action || "",
         ].filter(Boolean).join("\n");
     };
 

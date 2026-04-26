@@ -16,6 +16,7 @@
     const emptyNewsLabel = pageConfig.dataset.emptyNewsLabel || "No company news was found yet.";
     const emptyInsiderLabel = pageConfig.dataset.emptyInsiderLabel || "No insider trading filings were found for this company.";
     const emptyReportsLabel = pageConfig.dataset.emptyReportsLabel || "No quarterly, half-year, annual, or filing links were found yet.";
+    const emptyOverviewLabel = pageConfig.dataset.emptyOverviewLabel || "No company overview was available yet.";
     const noMoreItemsLabel = pageConfig.dataset.noMoreItemsLabel || "No more items.";
     const loadMoreFailedLabel = pageConfig.dataset.loadMoreFailedLabel || "Could not load more items right now.";
 
@@ -112,14 +113,25 @@
 
     const SECTION_PAGE_SIZE = 8;
     const MAX_VISIBLE_SIGNAL_ITEMS = 4;
-    const INTELLIGENCE_CATEGORIES = ["reports", "news", "insider"];
+    const INTELLIGENCE_CATEGORIES = ["overview", "reports", "news", "insider"];
     const FEED_CATEGORY_BY_GROUP_ID = {
+        "overview-group": "overview",
         "reports-group": "reports",
         "news-group": "news",
         "insider-group": "insider",
     };
-    const FEED_GROUP_IDS = ["reports-group", "news-group", "insider-group"];
+    const FEED_GROUP_IDS = ["overview-group", "reports-group", "news-group", "insider-group"];
     const INTELLIGENCE_SECTION_CONFIG = {
+        overview: {
+            endpoint: "",
+            loadingId: "overview-loading",
+            contentId: "overview-content",
+            scrollId: "overview-scroll",
+            paginationLoadingId: null,
+            paginationEndId: null,
+            paginationErrorId: null,
+            emptyLabel: emptyOverviewLabel,
+        },
         reports: {
             endpoint: reportsPageUrl,
             loadingId: "reports-loading",
@@ -153,6 +165,21 @@
     };
     const intelligenceSections = {};
 
+    const getFeedGroups = () => (
+        FEED_GROUP_IDS
+            .map((groupId) => document.getElementById(groupId))
+            .filter(Boolean)
+    );
+
+    const updateSignalGroupCompressionState = () => {
+        const groups = getFeedGroups();
+        const hasOpenGroup = groups.some((group) => group.open);
+
+        if (feedCardElement) {
+            feedCardElement.classList.toggle("feed-group-focus-mode", hasOpenGroup);
+        }
+    };
+
     const buildSignalItemHtml = (item) => {
         const source = item?.source ? `<span class="signal-source">${escapeHtml(item.source)}</span>` : "";
         const date = item?.date ? `<span>${escapeHtml(item.date)}</span>` : "";
@@ -164,6 +191,20 @@
                 <div class="signal-meta">${source}${date}${form}</div>
                 <p class="signal-title">${title}</p>
             </a>
+        `;
+    };
+
+    const buildOverviewItemHtml = (item) => {
+        const source = item?.source ? `<span class="signal-source">${escapeHtml(item.source)}</span>` : "";
+        const date = item?.date ? `<span>${escapeHtml(item.date)}</span>` : "";
+        const title = escapeHtml(item?.title || "Company Overview");
+        const summary = escapeHtml(item?.summary || item?.description || item?.title || "");
+        return `
+            <article class="signal-item signal-item--overview">
+                <div class="signal-meta">${source}${date}</div>
+                <p class="signal-title">${title}</p>
+                <p class="signal-overview-text">${summary}</p>
+            </article>
         `;
     };
 
@@ -211,6 +252,30 @@
             return;
         }
 
+        const parentGroup = section.scrollElement.closest(".signal-group");
+        if (parentGroup && !parentGroup.open) {
+            section.scrollElement.style.height = "";
+            section.scrollElement.style.maxHeight = "";
+            return;
+        }
+
+        if (section.category === "overview") {
+            const summary = parentGroup?.querySelector("summary");
+            const parentHeight = parentGroup ? Math.floor(parentGroup.getBoundingClientRect().height) : 0;
+            const summaryHeight = summary ? Math.ceil(summary.getBoundingClientRect().height) : 0;
+            const availableHeight = Math.max(96, parentHeight - summaryHeight);
+            if (availableHeight > 0) {
+                section.scrollElement.style.height = `${availableHeight}px`;
+                section.scrollElement.style.maxHeight = `${availableHeight}px`;
+            } else {
+                section.scrollElement.style.height = "";
+                section.scrollElement.style.maxHeight = "";
+            }
+            return;
+        }
+
+        section.scrollElement.style.height = "";
+
         const list = section.contentElement.querySelector(".signal-list");
         if (!list) {
             section.scrollElement.style.maxHeight = "";
@@ -238,7 +303,9 @@
             + getVisibleElementHeight(section.paginationErrorElement);
 
         const targetHeight = Math.ceil(itemHeights + gapsHeight + paddingTop + paddingBottom + footerHeight);
-        section.scrollElement.style.maxHeight = `${targetHeight}px`;
+        const cssMaxHeight = Number.parseFloat(scrollStyles.maxHeight || "") || Number.POSITIVE_INFINITY;
+        const boundedHeight = Math.min(targetHeight, cssMaxHeight);
+        section.scrollElement.style.maxHeight = `${boundedHeight}px`;
     };
 
     const syncAllSectionScrollViewports = () => {
@@ -273,6 +340,14 @@
             return;
         }
 
+        if (section.category === "overview") {
+            const rows = section.items.map(buildOverviewItemHtml).join("");
+            section.contentElement.innerHTML = `<div class="signal-list signal-list--overview">${rows}</div>`;
+            syncSectionScrollViewport(section);
+            queueAlignment();
+            return;
+        }
+
         const rows = section.items.map(buildSignalItemHtml).join("");
         section.contentElement.innerHTML = `<div class="signal-list">${rows}</div>`;
         syncSectionScrollViewport(section);
@@ -301,6 +376,7 @@
             const config = INTELLIGENCE_SECTION_CONFIG[category];
             intelligenceSections[category] = {
                 ...config,
+                category,
                 loadingElement: document.getElementById(config.loadingId),
                 contentElement: document.getElementById(config.contentId),
                 scrollElement: document.getElementById(config.scrollId),
@@ -320,12 +396,39 @@
         });
     };
 
+    const normalizeOverviewSectionPayload = (payload) => {
+        if (typeof payload === "string") {
+            const text = payload.trim();
+            return {
+                items: text ? [{ title: "Company Overview", summary: text, source: "Company profile" }] : [],
+                nextCursor: null,
+                hasMore: false,
+            };
+        }
+
+        if (payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.summary === "string") {
+            const text = payload.summary.trim();
+            return {
+                items: text ? [{ title: "Company Overview", summary: text, source: payload.source || "Company profile" }] : [],
+                nextCursor: null,
+                hasMore: false,
+            };
+        }
+
+        const normalized = normalizeSectionPayload(payload);
+        return {
+            ...normalized,
+            hasMore: false,
+        };
+    };
+
     const parseIntelligenceSections = (intelligence) => {
         const sections = intelligence?.sections && typeof intelligence.sections === "object"
             ? intelligence.sections
             : {};
 
         return {
+            overview: normalizeOverviewSectionPayload(sections.overview || intelligence?.overview_section || intelligence?.overview || []),
             reports: normalizeSectionPayload(sections.reports || intelligence?.reports || []),
             news: normalizeSectionPayload(sections.news || intelligence?.official_updates || []),
             insider: normalizeSectionPayload(sections.insider || intelligence?.insider_items || []),
@@ -433,9 +536,7 @@
     };
 
     const bindSignalGroupAccordion = () => {
-        const groups = FEED_GROUP_IDS
-            .map((groupId) => document.getElementById(groupId))
-            .filter(Boolean);
+        const groups = getFeedGroups();
 
         groups.forEach((group) => {
             const summary = group.querySelector("summary");
@@ -445,6 +546,7 @@
             summary.addEventListener("click", () => {
                 window.setTimeout(() => {
                     if (!group.open) {
+                        updateSignalGroupCompressionState();
                         return;
                     }
 
@@ -453,6 +555,7 @@
                             candidate.open = false;
                         }
                     });
+                    updateSignalGroupCompressionState();
 
                     const category = FEED_CATEGORY_BY_GROUP_ID[group.id];
                     if (category) {
@@ -471,6 +574,7 @@
                 group.open = false;
             }
         });
+        updateSignalGroupCompressionState();
     };
 
     const renderIntelligence = async (payload) => {
@@ -487,10 +591,18 @@
         }
 
         const sections = parseIntelligenceSections(intelligence);
+        await applyInitialSectionPayload("overview", sections.overview);
         await applyInitialSectionPayload("reports", sections.reports);
         await applyInitialSectionPayload("news", sections.news);
         await applyInitialSectionPayload("insider", sections.insider);
     };
+
+    const emptyIntelligenceSectionsPayload = () => ({
+        overview: { items: [], next_cursor: null, has_more: false },
+        reports: { items: [], next_cursor: null, has_more: false },
+        news: { items: [], next_cursor: null, has_more: false },
+        insider: { items: [], next_cursor: null, has_more: false },
+    });
 
     const setMetricHistory = (historyRows) => {
         metricSnapshots = (Array.isArray(historyRows) ? historyRows : [])
@@ -1151,11 +1263,7 @@
     const loadBackgroundPayload = async () => {
         if (!backgroundPayloadUrl) {
             await renderIntelligence({
-                sections: {
-                    reports: { items: [], next_cursor: null, has_more: false },
-                    news: { items: [], next_cursor: null, has_more: false },
-                    insider: { items: [], next_cursor: null, has_more: false },
-                },
+                sections: emptyIntelligenceSectionsPayload(),
             });
             hasBackgroundLoaded = true;
             return false;
@@ -1185,11 +1293,7 @@
             console.error("Could not load stock background payload:", error);
             hasBackgroundLoaded = false;
             await renderIntelligence({
-                sections: {
-                    reports: { items: [], next_cursor: null, has_more: false },
-                    news: { items: [], next_cursor: null, has_more: false },
-                    insider: { items: [], next_cursor: null, has_more: false },
-                },
+                sections: emptyIntelligenceSectionsPayload(),
             });
             if (!resolveRenderablePeriod(activePeriod)) {
                 showChartLoading(loadFailedLabel);
@@ -1218,11 +1322,7 @@
             showChartLoading(loadFailedLabel);
             showMetricLoadFailure();
             await renderIntelligence({
-                sections: {
-                    reports: { items: [], next_cursor: null, has_more: false },
-                    news: { items: [], next_cursor: null, has_more: false },
-                    insider: { items: [], next_cursor: null, has_more: false },
-                },
+                sections: emptyIntelligenceSectionsPayload(),
             });
             return;
         }
@@ -1248,11 +1348,7 @@
             showChartLoading(loadFailedLabel);
             showMetricLoadFailure();
             await renderIntelligence({
-                sections: {
-                    reports: { items: [], next_cursor: null, has_more: false },
-                    news: { items: [], next_cursor: null, has_more: false },
-                    insider: { items: [], next_cursor: null, has_more: false },
-                },
+                sections: emptyIntelligenceSectionsPayload(),
             });
         }
     };

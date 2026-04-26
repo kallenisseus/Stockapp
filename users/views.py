@@ -13,8 +13,8 @@ from allauth.account.views import LoginView
 
 from stockapp.currency import format_currency
 from stocks.services.market_quotes import converted_quote_for_company
-from ai_chat.services.company_analysis import ensure_company_analysis_summary
-from ai_chat.services.stock_memory import ensure_stock_memory_for_company
+from ai_chat.services.stock_overview_ai import ensure_company_analysis_summary
+from ai_chat.services.prediction_ai.store import ensure_stock_memory_for_company
 
 from .forms import UserPreferenceForm, WatchlistAddForm
 from .models import UserWatchlist

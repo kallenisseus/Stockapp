@@ -41,13 +41,36 @@ INITIAL_INTELLIGENCE_PAGE_SIZE = DEFAULT_INTELLIGENCE_PAGE_SIZE
 
 EMPTY_COMPANY_INTELLIGENCE = {
     "website": "",
+    "overview": "",
     "metrics": [],
     "sections": {
+        "overview": {"items": [], "next_cursor": None, "has_more": False},
         "reports": {"items": [], "next_cursor": None, "has_more": False},
         "news": {"items": [], "next_cursor": None, "has_more": False},
         "insider": {"items": [], "next_cursor": None, "has_more": False},
     },
 }
+
+
+def _build_overview_section(company, overview_text):
+    normalized = (overview_text or "").strip()
+    if not normalized:
+        return {"items": [], "next_cursor": None, "has_more": False}
+
+    title = f"{company.name} ({company.ticker})"
+    return {
+        "items": [
+            {
+                "title": title,
+                "summary": normalized,
+                "source": "Company profile",
+                "date": None,
+                "url": "",
+            }
+        ],
+        "next_cursor": None,
+        "has_more": False,
+    }
 
 
 def stock_detail_payload(request, ticker):
@@ -79,10 +102,12 @@ def stock_detail_background_payload(request, ticker):
 
     all_data = build_background_stock_period_data(company, selected_currency)
     website = ""
+    overview = ""
     metrics = []
     try:
         company_intelligence = fetch_company_intelligence(company)
         website = company_intelligence.get("website") or ""
+        overview = (company_intelligence.get("overview") or "").strip()
         metrics = company_intelligence.get("metrics") or []
     except Exception as exc:
         logger.warning(
@@ -95,6 +120,7 @@ def stock_detail_background_payload(request, ticker):
         company,
         page_size=INITIAL_INTELLIGENCE_PAGE_SIZE,
     )
+    sections["overview"] = _build_overview_section(company, overview)
     metric_history = build_metric_history_payload(company)
 
     return JsonResponse(
@@ -102,8 +128,10 @@ def stock_detail_background_payload(request, ticker):
             "all_data": all_data,
             "company_intelligence": {
                 "website": website,
+                "overview": overview,
                 "metrics": metrics,
                 "sections": sections,
+                "overview_section": sections["overview"]["items"],
                 "reports": sections["reports"]["items"],
                 "official_updates": sections["news"]["items"],
                 "insider_items": sections["insider"]["items"],

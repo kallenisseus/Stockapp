@@ -1,4 +1,5 @@
 import json
+import logging
 
 from django.core.cache import cache
 
@@ -8,6 +9,7 @@ from stocks.market_data import sanitized_symbol, yahoo_symbol_for_company
 
 from .common import dedupe_items, normalize_url, sort_items
 from .company_profile import build_company_metrics, fetch_ticker_profile
+from ai_chat.services.report_summary_ai.store import ensure_report_summaries
 from .company_site_scraper import fetch_company_site_updates
 from .regulatory_sources import fetch_fi_pdmr_items, fetch_sec_filing_items
 from .storage import (
@@ -17,14 +19,20 @@ from .storage import (
     upsert_company_intelligence_items,
 )
 
+logger = logging.getLogger(__name__)
 
-def fetch_company_intelligence(company):
+
+def fetch_company_intelligence(company, *, force=False):
     symbol = yahoo_symbol_for_company(company)
-    cache_key = f"company_intelligence_v11_{sanitized_symbol(symbol)}"
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return cached
+    cache_key = f"company_intelligence_v13_{sanitized_symbol(symbol)}"
+    if not force:
+        cached = cache.get(cache_key)
+        if cached is not None:
+            logger.info("Company intelligence cache hit for %s", company.ticker)
+            ensure_report_summaries(company, cached.get("reports"))
+            return cached
 
+    logger.info("Company intelligence fetch start for %s (force=%s)", company.ticker, force)
     profile = fetch_ticker_profile(company)
     persist_metric_snapshot(
         company,
@@ -39,6 +47,7 @@ def fetch_company_intelligence(company):
     payload = {
         "website": website_url,
         "symbol": symbol,
+        "overview": profile.get("business_summary") or "",
         "metrics": build_company_metrics(company, profile=profile),
         "reports": sort_items(
             dedupe_items(site_updates["reports"] + sec_items["reports"]),
@@ -57,8 +66,16 @@ def fetch_company_intelligence(company):
     upsert_company_intelligence_items(company, INTELLIGENCE_CATEGORY_REPORTS, payload["reports"])
     upsert_company_intelligence_items(company, INTELLIGENCE_CATEGORY_NEWS, payload["official_updates"])
     upsert_company_intelligence_items(company, INTELLIGENCE_CATEGORY_INSIDER, payload["insider_items"])
+    ensure_report_summaries(company, payload["reports"], force=force)
 
     cache.set(cache_key, payload, timeout=1800)
+    logger.info(
+        "Company intelligence fetch done for %s (reports=%s, news=%s, insider=%s)",
+        company.ticker,
+        len(payload["reports"]),
+        len(payload["official_updates"]),
+        len(payload["insider_items"]),
+    )
     return payload
 
 

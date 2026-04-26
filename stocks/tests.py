@@ -19,6 +19,7 @@ from .history import (
     sync_company_price_history,
 )
 from .models import StoredMetricSnapshot, StoredPriceBar, StoredPriceSyncMarker
+from .services.ai_context import build_stock_summary_payload
 from .views import build_tick_positions
 
 
@@ -200,7 +201,7 @@ class StockDetailViewTests(TestCase):
         response = self.client.get(reverse("stocks:stock_detail", args=[self.company.ticker]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'class="card stock-chart-card mb-1"')
+        self.assertContains(response, 'class="card stock-chart-card stock-primary-card mb-0"')
         self.assertNotContains(response, 'id="chart-toggle"')
         self.assertContains(response, 'id="chart-loading"')
         self.assertContains(response, 'data-payload-url=')
@@ -208,6 +209,9 @@ class StockDetailViewTests(TestCase):
         self.assertContains(response, 'data-reports-page-url=')
         self.assertContains(response, 'data-news-page-url=')
         self.assertContains(response, 'data-insider-page-url=')
+        self.assertContains(response, "Information and News")
+        self.assertContains(response, "Overview")
+        self.assertContains(response, "data-empty-overview-label=")
         self.assertNotContains(response, 'official-updates-count')
         self.assertNotContains(response, 'insider-items-count')
         self.assertNotContains(response, 'reports-count')
@@ -275,6 +279,7 @@ class StockDetailViewTests(TestCase):
         }
         fetch_company_intelligence_mock.return_value = {
             "website": "https://example.com",
+            "overview": "Test Company develops enterprise software and cloud services.",
             "metrics": [{"label": "Trailing P/E", "value": "12.3"}],
             "reports": [],
             "official_updates": [],
@@ -290,6 +295,11 @@ class StockDetailViewTests(TestCase):
         self.assertIn("company_intelligence", payload)
         self.assertIn("metric_history", payload)
         self.assertIn("sections", payload["company_intelligence"])
+        self.assertIn("overview", payload["company_intelligence"]["sections"])
+        self.assertEqual(
+            payload["company_intelligence"]["sections"]["overview"]["items"][0]["summary"],
+            "Test Company develops enterprise software and cloud services.",
+        )
         self.assertIn("reports", payload["company_intelligence"]["sections"])
         self.assertIn("news", payload["company_intelligence"]["sections"])
         self.assertIn("insider", payload["company_intelligence"]["sections"])
@@ -324,6 +334,7 @@ class StockDetailViewTests(TestCase):
         self.assertIn("all_data", payload)
         self.assertIn("company_intelligence", payload)
         self.assertIn("sections", payload["company_intelligence"])
+        self.assertEqual(payload["company_intelligence"]["sections"]["overview"]["items"], [])
         self.assertEqual(payload["company_intelligence"]["sections"]["news"]["items"], [])
 
     def test_intelligence_endpoint_uses_cursor_pagination_with_stable_order(self):
@@ -557,3 +568,45 @@ class StoredHistoryTests(TestCase):
         self.assertEqual(payload[0]["date"], "2026-03-29")
         self.assertEqual(payload[1]["date"], "2026-03-28")
         self.assertTrue(any(metric["label"] == "Trailing P/E" for metric in payload[0]["metrics"]))
+
+
+class StockAISummaryReportReuseTests(TestCase):
+    def setUp(self):
+        self.company = Company.objects.create(
+            ticker="TEST",
+            name="Test Company",
+            sector="Tech",
+            market="Nasdaq Stockholm",
+            country="Sweden",
+        )
+        CompanyIntelligenceItem.objects.create(
+            company=self.company,
+            category=CompanyIntelligenceItem.CATEGORY_REPORTS,
+            title="Q1 report",
+            url="https://example.com/q1-report",
+            source="Company website",
+            item_date=date(2026, 4, 20),
+            report_summary={
+                "summary": "Revenue and margin improved while guidance stayed intact.",
+                "reported_period": "Q1 2026",
+                "revenue_growth": "Revenue grew 12 percent.",
+                "ebit_margin": "EBIT margin improved.",
+                "guidance_change": "Guidance unchanged.",
+                "key_segment_highlights": ["Enterprise demand stayed solid."],
+                "risks_softness": [],
+                "capital_return_debt_cash_comments": "Cash generation stayed healthy.",
+                "management_tone": "constructive",
+                "why_it_matters_5_20d": ["Guidance support matters for the next quarter setup."],
+            },
+            report_excerpt="Revenue grew 12 percent. EBIT margin improved.",
+            report_summary_generated_at=timezone.now(),
+        )
+
+    @patch("stocks.services.ai_context.converted_quote_for_company")
+    def test_stock_summary_payload_reuses_report_summary(self, converted_quote_mock):
+        converted_quote_mock.return_value = {"current_price": "101.25"}
+
+        payload = build_stock_summary_payload(self.company, "USD")
+
+        self.assertEqual(payload["recent_intelligence"]["reports"][0]["report_summary"]["reported_period"], "Q1 2026")
+        self.assertIn("Revenue and margin improved", payload["ai_summary"])

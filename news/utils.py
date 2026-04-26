@@ -6,7 +6,7 @@ from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 
 # -----------------------------
-# 1️⃣ DB helper
+# 1ï¸âƒ£ DB helper
 # -----------------------------
 def get_companies_from_db(limit=50):
     """
@@ -16,13 +16,13 @@ def get_companies_from_db(limit=50):
 
 
 # -----------------------------
-# 2️⃣ Bolagsverket API helpers
+# 2ï¸âƒ£ Bolagsverket API helpers
 # -----------------------------
 def normalize_name_for_api(name: str) -> str:
     """
     Adjust company name for Bolagsverket API search.
     """
-    return name.strip().replace("’", "'").replace("&", "and")
+    return name.strip().replace("â€™", "'").replace("&", "and")
 
 
 def get_company_website_from_bolagsverket(name: str):
@@ -48,14 +48,14 @@ def get_company_website_from_bolagsverket(name: str):
 
 
 # -----------------------------
-# 3️⃣ Scraper for PDFs
+# 3ï¸âƒ£ Scraper for PDFs
 # -----------------------------
 def scrape_financial_reports(website_url, keywords=None):
     """
     Scrape company website for quarterly/annual report PDFs.
     """
     if keywords is None:
-        keywords = ["quarter", "q1", "q2", "q3", "q4", "annual", "årsredovisning"]
+        keywords = ["quarter", "q1", "q2", "q3", "q4", "annual", "Ã¥rsredovisning"]
 
     try:
         resp = requests.get(website_url, timeout=10)
@@ -79,7 +79,7 @@ def scrape_financial_reports(website_url, keywords=None):
 
 
 # -----------------------------
-# 4️⃣ Full pipeline
+# 4ï¸âƒ£ Full pipeline
 # -----------------------------
 def fetch_reports_for_companies(limit=50):
     """
@@ -102,4 +102,3 @@ def fetch_reports_for_companies(limit=50):
             print(f"{c.ticker} ({c.name}) reports:", reports)
         else:
             print(f"No website found for {c.ticker} ({c.name})")
-

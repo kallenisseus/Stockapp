@@ -11,7 +11,7 @@ from .constants import PROFILE_METRICS
 logger = logging.getLogger(__name__)
 
 
-def fetch_ticker_profile(company):
+def fetch_ticker_profile(company, *, allow_network=True):
     symbol = yahoo_symbol_for_company(company)
     cache_key = f"company_profile_{sanitized_symbol(symbol)}"
     cached = cache.get(cache_key)
@@ -19,6 +19,18 @@ def fetch_ticker_profile(company):
         return cached
 
     profile = {}
+    if not allow_network:
+        profile = {
+            "symbol": symbol,
+            "shortName": company.name,
+            "website": normalize_url(company.website),
+            "currency": None,
+            "quoteType": None,
+            "business_summary": "",
+            "metrics": {},
+        }
+        return profile
+
     try:
         info = yf.Ticker(symbol).get_info() or {}
         profile = {
@@ -27,6 +39,7 @@ def fetch_ticker_profile(company):
             "website": normalize_url(info.get("website") or info.get("irWebsite")),
             "currency": info.get("currency"),
             "quoteType": info.get("quoteType"),
+            "business_summary": info.get("longBusinessSummary") or info.get("longDescription") or "",
             "metrics": {field: info.get(field) for field, _label in PROFILE_METRICS},
         }
     except Exception as exc:
@@ -36,6 +49,7 @@ def fetch_ticker_profile(company):
             "shortName": company.name,
             "website": None,
             "currency": None,
+            "business_summary": "",
             "metrics": {},
         }
 
