@@ -10,6 +10,8 @@ from ai_chat.services.stock_overview_ai.service import (
 )
 from ai_chat.services.stock_overview_ai.context import fetch_company_intelligence
 from ai_chat.services.stock_overview_ai.store import serialize_company_analysis_summary
+from ai_chat.services.stock_scenario_ai.service import ensure_company_scenario_summary
+from ai_chat.services.stock_scenario_ai.store import serialize_company_scenario_summary
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +88,7 @@ def load_company_summaries_for_prediction(companies, target_currency, *, check_l
             ticker_started_at = time.monotonic()
             logger.info("Prediction ticker refresh start for %s", company.ticker)
             try:
-                fetch_company_intelligence(company, force=True)
+                fetch_company_intelligence(company, force=False, force_report_summaries=False)
             except Exception as exc:
                 logger.warning(
                     "Prediction-time company intelligence fetch failed for %s: %s",
@@ -124,6 +126,19 @@ def load_company_summaries_for_prediction(companies, target_currency, *, check_l
     return summaries_by_ticker
 
 
+def load_scenario_memories_for_prediction(companies, target_currency):
+    """Load saved bull/base/bear scenario memory, generating missing/stale rows."""
+    scenarios_by_ticker = {}
+    for company in companies:
+        try:
+            summary = ensure_company_scenario_summary(company, target_currency)
+            scenarios_by_ticker[company.ticker] = serialize_company_scenario_summary(summary)
+        except Exception as exc:
+            logger.warning("Stock scenario memory failed for %s; continuing without it: %s", company.ticker, exc)
+            scenarios_by_ticker[company.ticker] = {}
+    return scenarios_by_ticker
+
+
 def build_overview_memory_from_summary(serialized_summary):
     """Extract the static baseline overview block from a serialized summary."""
     baseline = serialized_summary.get("baseline", {}) if isinstance(serialized_summary, dict) else {}
@@ -136,6 +151,7 @@ def build_overview_memory_from_summary(serialized_summary):
         "what_usually_moves_the_stock": baseline.get("what_usually_moves_the_stock", []),
         "key_risk_reward_drivers": baseline.get("key_risk_reward_drivers", []),
         "sector_sensitivity": baseline.get("sector_sensitivity", ""),
+        "investment_profile": baseline.get("investment_profile", {}),
         "cutoff_date": baseline.get("cutoff_date"),
     }
 
@@ -176,6 +192,7 @@ def shape_static_overview(company, static_memory):
         "what_usually_moves_stock": drivers[:6],
         "key_risks_and_drivers": risks[:6],
         "sector_sensitivity": sector,
+        "investment_profile": static_memory.get("investment_profile") if isinstance(static_memory.get("investment_profile"), dict) else {},
     }
 
 

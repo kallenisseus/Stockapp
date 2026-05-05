@@ -121,6 +121,7 @@ class CompanyAnalysisSummary(models.Model):
     baseline_what_moves_stock = models.JSONField(default=list, blank=True)
     baseline_key_risk_reward_drivers = models.JSONField(default=list, blank=True)
     baseline_sector_sensitivity = models.TextField(blank=True)
+    baseline_investment_profile = models.JSONField(default=dict, blank=True)
 
     rolling_generated_at = models.DateTimeField(null=True, blank=True)
     rolling_cutoff_date = models.DateField(null=True, blank=True)
@@ -156,6 +157,38 @@ class CompanyAnalysisSummary(models.Model):
 
     def __str__(self):
         return f"{self.company.ticker} analysis summary v{self.summary_version}"
+
+
+class CompanyScenarioSummary(models.Model):
+    """Shared AI-generated bull/base/bear scenario memory for one company."""
+
+    company = models.OneToOneField(
+        Company,
+        on_delete=models.CASCADE,
+        related_name="scenario_summary",
+    )
+    generated_at = models.DateTimeField(null=True, blank=True)
+    source_window_start = models.DateField(null=True, blank=True)
+    source_window_end = models.DateField(null=True, blank=True)
+    bull_case = models.JSONField(default=dict, blank=True)
+    base_case = models.JSONField(default=dict, blank=True)
+    bear_case = models.JSONField(default=dict, blank=True)
+    key_variables = models.JSONField(default=list, blank=True)
+    watch_triggers = models.JSONField(default=list, blank=True)
+    model_name = models.CharField(max_length=120, blank=True)
+    raw_response = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("company__ticker",)
+        indexes = [
+            models.Index(fields=("generated_at", "id")),
+            models.Index(fields=("updated_at", "id")),
+        ]
+
+    def __str__(self):
+        return f"{self.company.ticker} scenario summary"
 
 
 class CompanyAnalysisSummaryVersion(models.Model):

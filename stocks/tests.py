@@ -588,15 +588,26 @@ class StockAISummaryReportReuseTests(TestCase):
             item_date=date(2026, 4, 20),
             report_summary={
                 "summary": "Revenue and margin improved while guidance stayed intact.",
-                "reported_period": "Q1 2026",
+                "period": "Q1 2026",
+                "revenue": "",
                 "revenue_growth": "Revenue grew 12 percent.",
+                "gross_margin": "",
+                "ebit": "",
                 "ebit_margin": "EBIT margin improved.",
-                "guidance_change": "Guidance unchanged.",
-                "key_segment_highlights": ["Enterprise demand stayed solid."],
-                "risks_softness": [],
-                "capital_return_debt_cash_comments": "Cash generation stayed healthy.",
+                "net_income": "",
+                "eps": "",
+                "cash": "Cash generation stayed healthy.",
+                "debt": "",
+                "free_cash_flow": "",
+                "guidance": "Guidance unchanged.",
+                "capex": "",
+                "order_backlog": "",
+                "customer_concentration": "",
                 "management_tone": "constructive",
+                "red_flags": [],
                 "why_it_matters_5_20d": ["Guidance support matters for the next quarter setup."],
+                "why_it_matters_long_term": [],
+                "special_situations": [],
             },
             report_excerpt="Revenue grew 12 percent. EBIT margin improved.",
             report_summary_generated_at=timezone.now(),
@@ -608,5 +619,5 @@ class StockAISummaryReportReuseTests(TestCase):
 
         payload = build_stock_summary_payload(self.company, "USD")
 
-        self.assertEqual(payload["recent_intelligence"]["reports"][0]["report_summary"]["reported_period"], "Q1 2026")
+        self.assertEqual(payload["recent_intelligence"]["reports"][0]["report_summary"]["period"], "Q1 2026")
         self.assertIn("Revenue and margin improved", payload["ai_summary"])

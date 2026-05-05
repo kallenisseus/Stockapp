@@ -105,6 +105,32 @@ def _normalize_stock_updates(rows):
     return updates
 
 
+def _normalize_cross_stock_comparison(value):
+    row = value if isinstance(value, dict) else {}
+    ranking = []
+    for item in _as_list(row.get("ranking")):
+        if not isinstance(item, dict):
+            continue
+        ticker = _safe_text(item.get("ticker"), fallback="", max_chars=24).upper()
+        if not ticker:
+            continue
+        ranking.append(
+            {
+                "ticker": ticker,
+                "rank": item.get("rank"),
+                "reason": _safe_text(item.get("reason"), fallback="", max_chars=220),
+            }
+        )
+    return {
+        "best_risk_reward": _safe_text(row.get("best_risk_reward"), fallback="", max_chars=260),
+        "strongest_fundamentals": _safe_text(row.get("strongest_fundamentals"), fallback="", max_chars=260),
+        "most_speculative": _safe_text(row.get("most_speculative"), fallback="", max_chars=260),
+        "most_overvalued": _safe_text(row.get("most_overvalued"), fallback="", max_chars=260),
+        "most_near_term_catalyst": _safe_text(row.get("most_near_term_catalyst"), fallback="", max_chars=260),
+        "ranking": ranking[:12],
+    }
+
+
 def build_prediction_payload(*, enforced_plan, llm_payload):
     """Merge LLM reasoning with backend-enforced executable actions."""
     if not isinstance(llm_payload, dict):
@@ -141,6 +167,7 @@ def build_prediction_payload(*, enforced_plan, llm_payload):
             "summary": _safe_text(thesis.get("summary"), fallback=""),
             "portfolio_watch_triggers": _normalize_text_list(thesis.get("portfolio_watch_triggers"), max_items=6),
         },
+        "cross_stock_comparison": _normalize_cross_stock_comparison(llm_payload.get("cross_stock_comparison")),
         "per_stock_thesis_updates": _normalize_stock_updates(llm_payload.get("per_stock_thesis_updates")),
         "cash": enforced_plan.get("cash", {}) if isinstance(enforced_plan, dict) else {},
         "disclaimer": SIMULATION_DISCLAIMER,

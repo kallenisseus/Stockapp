@@ -146,24 +146,6 @@
   border-color: rgba(18, 62, 85, 0.28);
 }
 
-.home-stocks-section {
-  position: relative;
-}
-
-.home-currency-switcher-dock {
-  position: sticky;
-  top: 5.1rem;
-  z-index: 20;
-  display: flex;
-  justify-content: flex-end;
-  margin: -0.5rem 0 1.25rem;
-  pointer-events: none;
-}
-
-.home-currency-switcher-dock .currency-switcher {
-  pointer-events: auto;
-}
-
 .bi-person-circle {
     vertical-align: middle;
 }
@@ -191,9 +173,5 @@
     max-width: 190px;
   }
 
-  .home-currency-switcher-dock {
-    top: 4.65rem;
-    margin: -0.25rem 0 1rem;
-  }
 }
 

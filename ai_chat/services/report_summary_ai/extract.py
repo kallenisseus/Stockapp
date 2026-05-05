@@ -7,20 +7,31 @@ from bs4 import BeautifulSoup
 MAX_REPORT_TEXT_CHARS = 18000
 MAX_REPORT_EXCERPT_CHARS = 6000
 REPORT_KEYWORD_PATTERNS = {
+    "period": ("quarter", "interim", "fiscal year", "financial year", "period"),
+    "revenue": ("revenue", "sales", "net sales"),
     "revenue_growth": ("revenue", "sales", "net sales", "organic growth", "growth"),
+    "gross_margin": ("gross margin", "gross profit"),
+    "ebit": ("ebit", "ebita", "ebitda", "operating income", "operating profit"),
     "ebit_margin": ("ebit", "ebita", "ebitda", "operating margin", "operating income", "margin"),
-    "guidance_change": ("guidance", "outlook", "forecast", "expect", "targets", "raises", "lowers"),
-    "capital_return_debt_cash_comments": (
+    "net_income": ("net income", "net profit", "profit for the period"),
+    "eps": ("eps", "earnings per share"),
+    "cash_debt_fcf": (
         "cash",
         "debt",
         "liquidity",
+        "free cash flow",
+        "operating cash flow",
         "dividend",
         "buyback",
         "share repurchase",
         "leverage",
         "balance sheet",
     ),
-    "risks_softness": (
+    "guidance": ("guidance", "outlook", "forecast", "expect", "targets", "raises", "lowers"),
+    "capex": ("capex", "capital expenditure", "investment"),
+    "order_backlog": ("order backlog", "backlog", "order intake"),
+    "customer_concentration": ("customer concentration", "largest customer", "top customers"),
+    "red_flags": (
         "risk",
         "soft",
         "softness",
@@ -30,6 +41,20 @@ REPORT_KEYWORD_PATTERNS = {
         "weak",
         "pressure",
         "uncertain",
+    ),
+    "special_situations": (
+        "ipo",
+        "listing",
+        "offering",
+        "rights issue",
+        "share issue",
+        "acquisition",
+        "divestment",
+        "contract",
+        "regulatory",
+        "litigation",
+        "lock-up",
+        "cornerstone",
     ),
 }
 

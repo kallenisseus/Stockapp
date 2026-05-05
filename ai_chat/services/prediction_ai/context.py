@@ -22,9 +22,10 @@ from ai_chat.services.prediction_ai.inputs.overview import (
     build_overview_memory_from_summary,
     build_watch_triggers,
     load_company_summaries_for_prediction,
+    load_scenario_memories_for_prediction,
     shape_static_overview,
 )
-from ai_chat.services.prediction_ai.inputs.reports import shape_latest_report
+from ai_chat.services.prediction_ai.inputs.reports import shape_fundamental_snapshot, shape_latest_report
 
 DEFAULT_HOLDING_DAYS_MIN = 5
 DEFAULT_HOLDING_DAYS_MAX = 20
@@ -45,11 +46,15 @@ def _as_list(value):
     return value if isinstance(value, list) else []
 
 
-def _build_stock_packet(company, *, stock, portfolio, holding, static_memory, fresh_evidence, memory):
-    """Combine static overview, fresh evidence, numbers, and stock memory."""
+def _build_stock_packet(company, *, stock, portfolio, holding, static_memory, fresh_evidence, memory, scenario_memory):
+    """Combine stock inputs in the order the LLM should evaluate them.
+
+    The LLM sees JSON in insertion order. Keep action-critical fields first:
+    owned position, current market state, then fresh evidence. Slower/static
+    memory comes later as background.
+    """
     return {
         "ticker": _ticker(company),
-        "static_overview": shape_static_overview(company, static_memory),
         "current_position": shape_position(holding, portfolio),
         "market_context": shape_market_context(stock or {}),
         "fresh_events": {
@@ -60,6 +65,9 @@ def _build_stock_packet(company, *, stock, portfolio, holding, static_memory, fr
             "relevant_global_news": shape_global_news(fresh_evidence.get("latest_material_macro_events")),
             "causal_price_windows": _as_list(fresh_evidence.get("latest_causal_analysis"))[:2],
         },
+        "fundamental_snapshot": shape_fundamental_snapshot(stock or {}),
+        "scenario_memory": scenario_memory if isinstance(scenario_memory, dict) else {},
+        "static_overview": shape_static_overview(company, static_memory),
         "rolling_thesis": {
             "state": fresh_evidence.get("thesis_state") or "uncertain",
             "summary": _as_text(fresh_evidence.get("thesis_summary"), max_chars=520),
@@ -129,6 +137,7 @@ def build_prediction_context(user, companies, target_currency):
         target_currency,
         check_latest_news=True,
     )
+    scenario_memory_by_ticker = load_scenario_memories_for_prediction(companies, target_currency)
 
     stocks_by_ticker = stock_rows_by_ticker(home_context.get("stocks", []))
     positions_by_ticker = holdings_by_ticker(portfolio)
@@ -148,19 +157,17 @@ def build_prediction_context(user, companies, target_currency):
                 static_memory=static_memory,
                 fresh_evidence=fresh_evidence,
                 memory=stock_memory_by_ticker.get(ticker) or {},
+                scenario_memory=scenario_memory_by_ticker.get(ticker) or {},
             )
         )
 
     return {
-        "generated_at": home_context.get("generated_at"),
         "portfolio": {
             "available_cash": portfolio.get("available_cash"),
             "total_value": portfolio.get("total_equity") or portfolio.get("total_value"),
             "currency": portfolio.get("currency") or target_currency,
+            "current_holdings": portfolio.get("holdings", []),
         },
-        "stocks": stocks,
-        "previous_prediction_thesis": _build_previous_prediction_thesis(stock_memory_by_ticker),
-        "recent_watchlist_additions": fetch_recent_watchlist_additions(user, companies),
         "policy": {
             "paper_only": True,
             "virtual_budget_only": True,
@@ -171,17 +178,27 @@ def build_prediction_context(user, companies, target_currency):
                 "max": DEFAULT_HOLDING_DAYS_MAX,
             },
         },
+        "stocks": stocks,
+        "previous_prediction_thesis": _build_previous_prediction_thesis(stock_memory_by_ticker),
+        "recent_watchlist_additions": fetch_recent_watchlist_additions(user, companies),
+        "generated_at": home_context.get("generated_at"),
     }
 
 
 def add_constraints_to_context(context, serialized_constraints):
     """Return context with hard constraints nested under portfolio for LLM visibility."""
-    portfolio = dict((context or {}).get("portfolio") or {})
-    portfolio["constraints"] = {
-        "whole_share_only": serialized_constraints.get("whole_share_only"),
-        "reserve_cash_required": serialized_constraints.get("reserve_cash_required"),
-        "max_single_position_pct": serialized_constraints.get("max_single_position_pct"),
-        "investable_cash_after_reserve": serialized_constraints.get("investable_cash_after_reserve"),
+    original_portfolio = dict((context or {}).get("portfolio") or {})
+    portfolio = {
+        "available_cash": original_portfolio.get("available_cash"),
+        "total_value": original_portfolio.get("total_value"),
+        "currency": original_portfolio.get("currency"),
+        "current_holdings": original_portfolio.get("current_holdings", []),
+        "constraints": {
+            "whole_share_only": serialized_constraints.get("whole_share_only"),
+            "reserve_cash_required": serialized_constraints.get("reserve_cash_required"),
+            "max_single_position_pct": serialized_constraints.get("max_single_position_pct"),
+            "investable_cash_after_reserve": serialized_constraints.get("investable_cash_after_reserve"),
+        },
     }
     return {**context, "portfolio": portfolio}
 

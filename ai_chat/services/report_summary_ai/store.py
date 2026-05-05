@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from news.models import CompanyIntelligenceItem
 
+from .prompts import CURRENT_REPORT_SUMMARY_SCHEMA_VERSION
 from .service import build_report_summary_payload
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,11 @@ def ensure_report_summaries(
     max_reports=DEFAULT_MAX_REPORT_SUMMARIES_PER_RUN,
     time_budget_seconds=DEFAULT_REPORT_SUMMARY_TIME_BUDGET_SECONDS,
 ):
-    """Fill missing/stale report summaries on stored report intelligence rows."""
+    """Fill missing report summaries on stored report intelligence rows.
+
+    Existing summaries are reused by default. `force=True` is reserved for an
+    explicit rebuild, not for normal prediction-time fresh-news checks.
+    """
     queryset = CompanyIntelligenceItem.objects.filter(
         company=company,
         category=CompanyIntelligenceItem.CATEGORY_REPORTS,
@@ -62,9 +67,12 @@ def ensure_report_summaries(
                 elapsed,
             )
             break
-        needs_refresh = force or row.report_summary_generated_at is None
-        if not needs_refresh and row.updated_at and row.report_summary_generated_at:
-            needs_refresh = row.report_summary_generated_at < row.updated_at
+        needs_refresh = (
+            force
+            or row.report_summary_generated_at is None
+            or not bool(row.report_summary)
+            or row.report_summary_schema_version != CURRENT_REPORT_SUMMARY_SCHEMA_VERSION
+        )
         if not needs_refresh:
             continue
         try:
@@ -75,8 +83,17 @@ def ensure_report_summaries(
             continue
         row.report_excerpt = payload["excerpt"]
         row.report_summary = payload["summary"]
+        row.report_summary_schema_version = CURRENT_REPORT_SUMMARY_SCHEMA_VERSION
         row.report_summary_generated_at = timezone.now()
-        row.save(update_fields=["report_excerpt", "report_summary", "report_summary_generated_at", "updated_at"])
+        row.save(
+            update_fields=[
+                "report_excerpt",
+                "report_summary",
+                "report_summary_schema_version",
+                "report_summary_generated_at",
+                "updated_at",
+            ]
+        )
         updated += 1
         logger.info("Report summary row saved for %s %s", company.ticker, row.url)
     logger.info("Report summary pass done for %s with %s updated row(s) in %.2fs", company.ticker, updated, time.monotonic() - started_at)

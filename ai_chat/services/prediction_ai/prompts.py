@@ -16,6 +16,7 @@ def prediction_system_prompt():
         "- portfolio contains available cash, total value, and hard constraints.\n"
         "- stocks[] contains one compact decision packet per ticker.\n"
         "- static_overview is reusable background memory, not today's reason by itself.\n"
+        "- fundamental_snapshot and scenario_memory are reusable stock-analysis memory.\n"
         "- market_context and fresh_events are the current prediction inputs.\n"
         "- previous_prediction_thesis is memory from prior decisions.\n"
         "\n"
@@ -26,7 +27,8 @@ def prediction_system_prompt():
         "4) Explicitly address sharp 1-day moves shown in market_context.return_1d.\n"
         "5) If evidence is weak, stale, or mixed, say that directly.\n"
         "6) Explain why the selected action beats obvious alternatives.\n"
-        "7) Return JSON only, matching the schema."
+        "7) Fill cross_stock_comparison by comparing every stock in the context.\n"
+        "8) Return JSON only, matching the schema."
     )
 
 

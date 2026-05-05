@@ -10,6 +10,7 @@ def _build_initial_analysis_prompt(context):
         "Use uncertain only when evidence is genuinely ambiguous.\n"
         "For each event row, include horizon_relevance_5_20d as high/medium/low/uncertain.\n"
         "In baseline_memo, include compact keyword arrays for business_keywords, geography_keywords, and risk_keywords.\n"
+        "In baseline_memo.investment_profile, classify the stock type, size bucket, style, sector themes, cyclicality, and risk profile.\n"
         "Output valid JSON matching schema exactly.\n\n"
         f"Context JSON:\n{json.dumps(context, ensure_ascii=False)}"
     )

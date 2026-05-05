@@ -81,7 +81,16 @@ def _recent_intelligence_by_category(company, category):
                 "source": row.source,
                 "form": row.form_label or None,
                 "date": row.item_date.isoformat() if row.item_date else None,
+                "summary": row.ai_summary,
+                "why_it_matters": row.ai_why_it_matters,
+                "direction": row.ai_direction,
+                "horizon_relevance_5_20d": row.ai_horizon_relevance,
                 "report_summary": row.report_summary if category == CompanyIntelligenceItem.CATEGORY_REPORTS else None,
+                "report_summary_schema_version": (
+                    row.report_summary_schema_version
+                    if category == CompanyIntelligenceItem.CATEGORY_REPORTS
+                    else None
+                ),
                 "report_excerpt": row.report_excerpt if category == CompanyIntelligenceItem.CATEGORY_REPORTS else "",
             }
         )

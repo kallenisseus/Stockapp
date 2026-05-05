@@ -81,6 +81,7 @@ def build_initial_company_analysis(
         summary.baseline_what_moves_stock = normalized["baseline_what_moves_stock"]
         summary.baseline_key_risk_reward_drivers = normalized["baseline_key_risk_reward_drivers"]
         summary.baseline_sector_sensitivity = normalized["baseline_sector_sensitivity"]
+        summary.baseline_investment_profile = normalized["baseline_investment_profile"]
         summary.rolling_generated_at = now
         summary.rolling_cutoff_date = normalized["rolling_cutoff_date"]
         summary.rolling_thesis_summary = normalized["rolling_thesis_summary"]

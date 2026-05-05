@@ -77,6 +77,39 @@ def prediction_response_format():
                         },
                         "required": ["state", "summary", "portfolio_watch_triggers"],
                     },
+                    "cross_stock_comparison": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "best_risk_reward": {"type": "string"},
+                            "strongest_fundamentals": {"type": "string"},
+                            "most_speculative": {"type": "string"},
+                            "most_overvalued": {"type": "string"},
+                            "most_near_term_catalyst": {"type": "string"},
+                            "ranking": {
+                                "type": "array",
+                                "maxItems": 12,
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "properties": {
+                                        "ticker": {"type": "string"},
+                                        "rank": {"type": "integer"},
+                                        "reason": {"type": "string"},
+                                    },
+                                    "required": ["ticker", "rank", "reason"],
+                                },
+                            },
+                        },
+                        "required": [
+                            "best_risk_reward",
+                            "strongest_fundamentals",
+                            "most_speculative",
+                            "most_overvalued",
+                            "most_near_term_catalyst",
+                            "ranking",
+                        ],
+                    },
                     "per_stock_thesis_updates": {
                         "type": "array",
                         "maxItems": 12,
@@ -97,7 +130,12 @@ def prediction_response_format():
                         },
                     },
                 },
-                "required": ["recommendation", "new_prediction_thesis", "per_stock_thesis_updates"],
+                "required": [
+                    "recommendation",
+                    "cross_stock_comparison",
+                    "new_prediction_thesis",
+                    "per_stock_thesis_updates",
+                ],
             },
         },
     }

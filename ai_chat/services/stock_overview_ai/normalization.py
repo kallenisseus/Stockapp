@@ -180,6 +180,17 @@ def _normalize_confidence(value):
     candidate = str(value or "").strip().lower()
     return candidate if candidate in CAUSAL_CONFIDENCE else "low"
 
+def _normalize_investment_profile(value):
+    row = value if isinstance(value, dict) else {}
+    return {
+        "company_type": _clean_text(row.get("company_type"), max_len=100),
+        "size_bucket": _clean_text(row.get("size_bucket"), max_len=80),
+        "style": _clean_text(row.get("style"), max_len=80),
+        "sector_theme": _as_list_of_text(row.get("sector_theme"), max_items=8, max_item_len=80),
+        "cyclicality": _clean_text(row.get("cyclicality"), max_len=80),
+        "risk_profile": _clean_text(row.get("risk_profile"), max_len=240),
+    }
+
 def _normalize_rolling_evidence_rows(rows, *, fallback_events=None, max_items=6):
     events = rows if isinstance(rows, list) else []
     fallback_rows = fallback_events if isinstance(fallback_events, list) else []
@@ -320,6 +331,7 @@ def _normalize_initial_payload(payload, context):
         "baseline_what_moves_stock": _as_list_of_text(baseline.get("what_usually_moves_the_stock"), max_items=8),
         "baseline_key_risk_reward_drivers": _as_list_of_text(baseline.get("key_risk_reward_drivers"), max_items=8),
         "baseline_sector_sensitivity": _clean_text(baseline.get("sector_sensitivity"), max_len=900),
+        "baseline_investment_profile": _normalize_investment_profile(baseline.get("investment_profile")),
         "baseline_cutoff_date": baseline_cutoff,
         "rolling_thesis_summary": _clean_text(rolling.get("summary"), max_len=1600),
         "rolling_thesis_state": _normalize_thesis_state(rolling.get("state")),

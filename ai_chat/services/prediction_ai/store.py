@@ -92,6 +92,10 @@ def _serialize_company_row(row):
         "url": row.url,
         "source": row.source,
         "date": row.item_date.isoformat() if row.item_date else None,
+        "summary": row.ai_summary,
+        "why_it_matters": row.ai_why_it_matters,
+        "direction": row.ai_direction,
+        "horizon_relevance_5_20d": row.ai_horizon_relevance,
     }
 
 
@@ -113,7 +117,8 @@ def _build_company_news_summary(news_rows):
     lines = []
     for row in news_rows:
         date_label = row.item_date.isoformat() if row.item_date else "unknown date"
-        lines.append(f"{date_label}: {row.title}")
+        summary = row.ai_summary or row.ai_why_it_matters or row.title
+        lines.append(f"{date_label}: {summary}")
     return _truncate(" | ".join(lines))
 
 
@@ -122,7 +127,9 @@ def _build_report_summary(report_rows):
         return "No recent report/filing summary available."
     latest = report_rows[0]
     date_label = latest.item_date.isoformat() if latest.item_date else "unknown date"
-    return _truncate(f"Latest report ({date_label}) from {latest.source or 'source'}: {latest.title}")
+    report = latest.report_summary if isinstance(latest.report_summary, dict) else {}
+    summary = latest.ai_summary or report.get("summary") or latest.title
+    return _truncate(f"Latest report ({date_label}) from {latest.source or 'source'}: {summary}")
 
 
 def _build_insider_summary(insider_rows):
@@ -131,7 +138,8 @@ def _build_insider_summary(insider_rows):
     lines = []
     for row in insider_rows:
         date_label = row.item_date.isoformat() if row.item_date else "unknown date"
-        lines.append(f"{date_label}: {row.title}")
+        summary = row.ai_summary or row.ai_why_it_matters or row.title
+        lines.append(f"{date_label}: {summary}")
     return _truncate(" | ".join(lines), max_length=820)
 
 

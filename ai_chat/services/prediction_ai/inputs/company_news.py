@@ -30,6 +30,7 @@ def shape_event(row, *, include_price=True):
     shaped = {
         "date": row.get("date"),
         "title": _as_text(row.get("title"), max_chars=180),
+        "summary": _as_text(row.get("summary"), max_chars=240),
         "why_it_matters": _as_text(row.get("why_it_matters"), max_chars=260),
         "direction": row.get("direction") or "uncertain",
     }
@@ -71,7 +72,7 @@ def shape_latest_news(stock):
         return {"date": None, "summary": "", "key_numbers": ""}
     return {
         "date": row.get("date"),
-        "summary": _as_text(row.get("title"), max_chars=260),
+        "summary": _as_text(row.get("summary") or row.get("title"), max_chars=260),
         "key_numbers": "",
     }
 

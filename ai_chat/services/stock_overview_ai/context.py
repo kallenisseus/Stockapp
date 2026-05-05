@@ -45,12 +45,19 @@ logger = logging.getLogger(__name__)
 
 def _serialize_company_intelligence(row, *, event_type):
     event_date = row.item_date or (row.first_seen_at.date() if row.first_seen_at else timezone.now().date())
+    item_summary = _clean_text(row.ai_summary, max_len=240)
+    stored_why_it_matters = _clean_text(row.ai_why_it_matters, max_len=320)
     report_summary = row.report_summary if event_type in {"filing", "report"} else {}
-    if isinstance(report_summary, dict) and report_summary:
+    if stored_why_it_matters:
+        why_it_matters = stored_why_it_matters
+    elif item_summary:
+        why_it_matters = item_summary
+    elif isinstance(report_summary, dict) and report_summary:
         summary_line = _clean_text(report_summary.get("summary"), max_len=220)
         why_bullets = _as_list_of_text(report_summary.get("why_it_matters_5_20d"), max_items=2, max_item_len=120)
+        red_flags = _as_list_of_text(report_summary.get("red_flags"), max_items=2, max_item_len=120)
         why_it_matters = _clean_text(
-            " ".join(part for part in [summary_line, *why_bullets] if part),
+            " ".join(part for part in [summary_line, *why_bullets, *red_flags] if part),
             max_len=320,
         )
     else:
@@ -65,9 +72,10 @@ def _serialize_company_intelligence(row, *, event_type):
         "type": event_type,
         "source": row.source,
         "url": row.url,
+        "summary": item_summary,
         "why_it_matters": why_it_matters,
-        "direction": _infer_event_direction(title=row.title, why_it_matters=why_it_matters),
-        "horizon_relevance_5_20d": _infer_horizon_relevance(
+        "direction": row.ai_direction or _infer_event_direction(title=row.title, why_it_matters=why_it_matters),
+        "horizon_relevance_5_20d": row.ai_horizon_relevance or _infer_horizon_relevance(
             event_date=event_date,
             title=row.title,
             event_type=event_type,
@@ -304,8 +312,8 @@ def _refresh_company_intelligence_if_needed(company):
     queryset = CompanyIntelligenceItem.objects.filter(company=company)
     total_rows = queryset.count()
     dated_rows = queryset.filter(item_date__isnull=False).count()
-    latest_seen = queryset.order_by("-last_seen_at", "-id").values_list("last_seen_at", flat=True).first()
-    is_stale = latest_seen is None or (timezone.now() - latest_seen) >= COMPANY_INTELLIGENCE_REFRESH_TTL
+    latest_check = getattr(company, "last_intelligence_check_at", None)
+    is_stale = latest_check is None or (timezone.now() - latest_check) >= COMPANY_INTELLIGENCE_REFRESH_TTL
     needs_refresh = total_rows == 0 or dated_rows == 0 or is_stale
     if not needs_refresh:
         repaired_dates = _backfill_missing_company_item_dates(company)

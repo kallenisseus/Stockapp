@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from ai_chat.models import CompanyAnalysisSummary, CompanyAnalysisSummaryVersion
+from ai_chat.models import CompanyAnalysisSummary, CompanyAnalysisSummaryVersion, CompanyScenarioSummary
 import ai_chat.services.assistant as assistant_service
 import ai_chat.services.stock_overview_ai as company_analysis_service
 from ai_chat.services.assistant import (
@@ -29,6 +29,7 @@ from ai_chat.services.prediction_ai.store import (
     ensure_stock_memory_for_company,
     update_stock_memory_from_prediction,
 )
+from ai_chat.services.stock_scenario_ai.service import ensure_company_scenario_summary
 from news.models import CompanyIntelligenceItem, GlobalIntelligenceItem
 from search.models import Company
 
@@ -524,9 +525,20 @@ class CompanyAnalysisSummaryTests(TestCase):
             "baseline_memo": {
                 "company_overview": "ANL builds analytics software.",
                 "business_model": "Recurring subscriptions with enterprise contracts.",
+                "business_keywords": ["analytics", "software"],
+                "geography_keywords": ["US"],
+                "risk_keywords": ["execution"],
                 "what_usually_moves_the_stock": ["Earnings", "Product launches"],
                 "key_risk_reward_drivers": ["Demand growth", "Execution risk"],
                 "sector_sensitivity": "Sensitive to software spending cycles.",
+                "investment_profile": {
+                    "company_type": "small_cap_software",
+                    "size_bucket": "small_cap",
+                    "style": "growth",
+                    "sector_theme": ["software"],
+                    "cyclicality": "medium",
+                    "risk_profile": "execution and demand risk",
+                },
                 "cutoff_date": "2026-04-10",
             },
             "recent_company_events": [
@@ -536,14 +548,17 @@ class CompanyAnalysisSummaryTests(TestCase):
                     "type": "news",
                     "why_it_matters": "Signals product demand.",
                     "direction": "positive",
+                    "horizon_relevance_5_20d": "medium",
                 }
             ],
             "recent_macro_events": [
                 {
                     "date": "2026-04-08",
                     "title": "Market context headline",
+                    "type": "macro",
                     "why_it_matters": "Risk sentiment supports growth assets.",
                     "direction": "mixed",
+                    "horizon_relevance_5_20d": "medium",
                 }
             ],
             "causal_analysis": [
@@ -583,6 +598,7 @@ class CompanyAnalysisSummaryTests(TestCase):
                         "type": "filing",
                         "why_it_matters": "Improved growth outlook.",
                         "direction": "positive",
+                        "horizon_relevance_5_20d": "high",
                     }
                 ],
             },
@@ -665,15 +681,26 @@ class CompanyAnalysisSummaryTests(TestCase):
         ).first()
         filing.report_summary = {
             "summary": "Margin visibility improved after the filing.",
-            "reported_period": "Q1 2026",
+            "period": "Q1 2026",
+            "revenue": "",
             "revenue_growth": "Revenue grew.",
+            "gross_margin": "",
+            "ebit": "",
             "ebit_margin": "Margin expanded.",
-            "guidance_change": "Guidance unchanged.",
-            "key_segment_highlights": [],
-            "risks_softness": [],
-            "capital_return_debt_cash_comments": "",
+            "net_income": "",
+            "eps": "",
+            "cash": "",
+            "debt": "",
+            "free_cash_flow": "",
+            "guidance": "Guidance unchanged.",
+            "capex": "",
+            "order_backlog": "",
+            "customer_concentration": "",
             "management_tone": "constructive",
+            "red_flags": [],
             "why_it_matters_5_20d": ["Guidance support matters near term."],
+            "why_it_matters_long_term": [],
+            "special_situations": [],
         }
         filing.report_summary_generated_at = timezone.now()
         filing.save(update_fields=["report_summary", "report_summary_generated_at", "updated_at"])
@@ -804,6 +831,7 @@ class CompanyAnalysisSummaryTests(TestCase):
         self.assertTrue(serialized["updated_at"])
 
     @patch("ai_chat.services.prediction_ai.context.fetch_recent_watchlist_additions")
+    @patch("ai_chat.services.prediction_ai.context.load_scenario_memories_for_prediction")
     @patch("ai_chat.services.prediction_ai.context.load_company_summaries_for_prediction")
     @patch("ai_chat.services.prediction_ai.context.fetch_stock_memory_snapshot")
     @patch("ai_chat.services.prediction_ai.context.fetch_portfolio_snapshot")
@@ -814,6 +842,7 @@ class CompanyAnalysisSummaryTests(TestCase):
         fetch_portfolio_snapshot_mock,
         fetch_stock_memory_snapshot_mock,
         load_company_summaries_mock,
+        load_scenario_memories_mock,
         fetch_recent_watchlist_additions_mock,
     ):
         fetch_watchlist_snapshot_mock.return_value = {
@@ -835,6 +864,7 @@ class CompanyAnalysisSummaryTests(TestCase):
         }
         fetch_stock_memory_snapshot_mock.return_value = {"ANL": {"last_decision_type": "hold"}}
         fetch_recent_watchlist_additions_mock.return_value = []
+        load_scenario_memories_mock.return_value = {"ANL": {"base_case": {"summary": "Base case."}}}
         load_company_summaries_mock.return_value = {
             "ANL": {
                 "ticker": "ANL",
@@ -863,6 +893,7 @@ class CompanyAnalysisSummaryTests(TestCase):
         self.assertEqual(context["portfolio"]["available_cash"], "1000.00")
         self.assertEqual(context["stocks"][0]["ticker"], "ANL")
         self.assertEqual(context["stocks"][0]["static_overview"]["what_company_does"], "Analysis Company builds analytics software.")
+        self.assertEqual(context["stocks"][0]["scenario_memory"]["base_case"]["summary"], "Base case.")
         self.assertEqual(context["stocks"][0]["rolling_thesis"]["state"], "stable")
 
     @patch("ai_chat.services.stock_overview_ai.fetch_company_intelligence", return_value={})
@@ -958,6 +989,70 @@ class CompanyAnalysisSummaryTests(TestCase):
 
         self.assertIn("no stored company overview exists", str(raised.exception))
         run_structured_llm_mock.assert_not_called()
+
+
+class CompanyScenarioSummaryTests(TestCase):
+    def setUp(self):
+        self.company = Company.objects.create(
+            ticker="ANL",
+            name="Analytics Ltd",
+            sector="Software",
+            market="NASDAQ",
+            country="US",
+        )
+        CompanyIntelligenceItem.objects.create(
+            company=self.company,
+            category=CompanyIntelligenceItem.CATEGORY_NEWS,
+            title="Analytics Ltd wins new customer",
+            url="https://example.com/anl-news",
+            source="Company website",
+            item_date=date(2026, 4, 20),
+            ai_summary="Analytics won a new customer.",
+            ai_why_it_matters="New customer demand supports the growth case.",
+            ai_direction="positive",
+            ai_horizon_relevance="medium",
+            ai_summary_generated_at=timezone.now(),
+        )
+
+    @patch("ai_chat.services.stock_scenario_ai.context.build_stock_ai_context")
+    @patch("ai_chat.services.stock_scenario_ai.service.openai_chat_completion")
+    def test_stock_scenario_ai_persists_bull_base_bear_memory(self, openai_mock, stock_context_mock):
+        stock_context_mock.return_value = {
+            "latest_price": "10.00",
+            "performance": {"1m": "5.00"},
+            "valuation": {"forward_pe": "20.00"},
+            "risk": {"summary": "medium"},
+        }
+        openai_mock.return_value = {
+            "answer": json.dumps(
+                {
+                    "bull_case": {
+                        "summary": "Growth accelerates.",
+                        "drivers": ["Customer wins", "Margin expansion"],
+                        "valuation_view": "Premium multiple is justified if growth improves.",
+                    },
+                    "base_case": {
+                        "summary": "Growth remains steady.",
+                        "drivers": ["Existing demand"],
+                        "valuation_view": "Current valuation is fair.",
+                    },
+                    "bear_case": {
+                        "summary": "Growth slows.",
+                        "drivers": ["Execution risk"],
+                        "valuation_view": "Multiple compresses if demand weakens.",
+                    },
+                    "key_variables": ["revenue growth", "EBIT margin"],
+                    "watch_triggers": ["new customer wins", "margin warning"],
+                }
+            ),
+            "model": "gpt-test",
+        }
+
+        summary = ensure_company_scenario_summary(self.company, "USD")
+
+        self.assertEqual(CompanyScenarioSummary.objects.count(), 1)
+        self.assertEqual(summary.bull_case["summary"], "Growth accelerates.")
+        self.assertEqual(summary.key_variables[0], "revenue growth")
 
 
 class HomePredictionModuleRegressionTests(TestCase):

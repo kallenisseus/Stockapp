@@ -16,6 +16,7 @@ def _baseline_snapshot_from_summary(summary):
         "baseline_what_moves_stock": summary.baseline_what_moves_stock,
         "baseline_key_risk_reward_drivers": summary.baseline_key_risk_reward_drivers,
         "baseline_sector_sensitivity": summary.baseline_sector_sensitivity,
+        "baseline_investment_profile": summary.baseline_investment_profile,
     }
 
 def _rolling_snapshot_from_summary(summary):
@@ -80,6 +81,7 @@ def serialize_company_analysis_summary(summary):
             "what_usually_moves_the_stock": summary.baseline_what_moves_stock,
             "key_risk_reward_drivers": summary.baseline_key_risk_reward_drivers,
             "sector_sensitivity": summary.baseline_sector_sensitivity,
+            "investment_profile": summary.baseline_investment_profile,
         },
         "rolling": {
             "generated_at": summary.rolling_generated_at.isoformat() if summary.rolling_generated_at else None,

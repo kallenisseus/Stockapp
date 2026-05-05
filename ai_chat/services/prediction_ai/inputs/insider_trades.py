@@ -32,6 +32,8 @@ def shape_insider_trades(stock):
                 "date": row.get("date"),
                 "type": _infer_insider_type(row.get("title")),
                 "role": _as_text(row.get("title"), max_chars=180),
+                "summary": _as_text(row.get("summary"), max_chars=220),
+                "why_it_matters": _as_text(row.get("why_it_matters"), max_chars=240),
                 "value": "",
                 "price_on_date": row.get("price_on_date"),
             }

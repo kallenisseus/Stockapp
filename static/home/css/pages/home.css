@@ -43,6 +43,18 @@
     flex-direction: column;
 }
 
+.home-stocks-card {
+    overflow: visible;
+    position: relative;
+    z-index: 5;
+}
+
+.home-stocks-card .card-header {
+    position: relative;
+    z-index: 50;
+    overflow: visible;
+}
+
 .home-stocks-body,
 .home-global-news-body,
 .home-ai-card-body {
@@ -54,11 +66,19 @@
 }
 
 .home-currency-switcher-dock {
-    position: static;
+    position: relative;
     top: auto;
-    z-index: auto;
+    z-index: 1000;
     display: flex;
     justify-content: flex-end;
+}
+
+.home-currency-switcher-dock .currency-switcher {
+    z-index: 1000;
+}
+
+.home-currency-switcher-dock .currency-switcher__list {
+    z-index: 1001;
 }
 
 .home-stocks-body .row {
@@ -364,41 +384,10 @@
     margin: 0;
 }
 
-.home-prediction-meta {
-    display: flex;
-    align-items: center;
-}
-
-.home-prediction-confidence {
-    font-size: 0.7rem;
-    color: #4f6477;
-    font-weight: 600;
-}
-
 .home-prediction-disclaimer {
     margin: 0;
     font-size: 0.66rem;
     color: #6b7f90;
-}
-
-.stock-ai-prompts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-}
-
-.home-ai-prompts .btn {
-    border-radius: 999px;
-    padding-inline: 0.6rem;
-    border-color: rgba(31, 35, 41, 0.3);
-    color: #1f2329;
-}
-
-.home-ai-prompts .btn:hover,
-.home-ai-prompts .btn:focus {
-    background: rgba(31, 35, 41, 0.08);
-    border-color: rgba(31, 35, 41, 0.45);
-    color: #1f2329;
 }
 
 .home-ai-form {

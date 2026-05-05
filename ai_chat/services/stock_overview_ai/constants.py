@@ -55,6 +55,27 @@ EVENT_ROW_SCHEMA = {
     ],
 }
 
+INVESTMENT_PROFILE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "company_type": {"type": "string"},
+        "size_bucket": {"type": "string"},
+        "style": {"type": "string"},
+        "sector_theme": {"type": "array", "items": {"type": "string"}},
+        "cyclicality": {"type": "string"},
+        "risk_profile": {"type": "string"},
+    },
+    "required": [
+        "company_type",
+        "size_bucket",
+        "style",
+        "sector_theme",
+        "cyclicality",
+        "risk_profile",
+    ],
+}
+
 CAUSAL_WINDOW_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -92,6 +113,7 @@ INITIAL_ANALYSIS_SCHEMA = {
                 "what_usually_moves_the_stock": {"type": "array", "items": {"type": "string"}},
                 "key_risk_reward_drivers": {"type": "array", "items": {"type": "string"}},
                 "sector_sensitivity": {"type": "string"},
+                "investment_profile": INVESTMENT_PROFILE_SCHEMA,
                 "cutoff_date": {"type": "string"},
             },
             "required": [
@@ -103,6 +125,7 @@ INITIAL_ANALYSIS_SCHEMA = {
                 "what_usually_moves_the_stock",
                 "key_risk_reward_drivers",
                 "sector_sensitivity",
+                "investment_profile",
                 "cutoff_date",
             ],
         },

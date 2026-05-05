@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -8,8 +9,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from news.global_intelligence.fetcher import refresh_global_intelligence_if_stale
-from news.models import GlobalIntelligenceItem
+from news.company_intelligence.refresh import fetch_company_intelligence
+from news.company_intelligence.storage import create_company_intelligence_items
+from news.models import CompanyIntelligenceItem, GlobalIntelligenceItem
 from search.models import Company
+from ai_chat.services.intelligence_item_ai.store import ensure_intelligence_item_summaries
+from ai_chat.services.report_summary_ai.prompts import CURRENT_REPORT_SUMMARY_SCHEMA_VERSION
 from ai_chat.services.report_summary_ai.store import ensure_report_summaries
 from .services import (
     _company_names_match,
@@ -263,6 +268,163 @@ class GlobalIntelligenceRefreshTests(TestCase):
         refresh_mock.assert_called_once()
 
 
+class CompanyIntelligenceRefreshFlowTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.company = Company.objects.create(
+            ticker="EVO",
+            name="Evolution AB",
+            sector="Gaming",
+            market="Nasdaq Stockholm",
+            country="Sweden",
+            website="https://example.com",
+        )
+
+    def test_create_items_skips_existing_url_without_updating_existing_row(self):
+        existing = CompanyIntelligenceItem.objects.create(
+            company=self.company,
+            category=CompanyIntelligenceItem.CATEGORY_NEWS,
+            title="Original title",
+            url="https://example.com/existing-news",
+            source="Company website",
+            item_date="2026-04-20",
+            ai_summary="Already summarized.",
+        )
+        created = create_company_intelligence_items(
+            self.company,
+            CompanyIntelligenceItem.CATEGORY_NEWS,
+            [
+                {
+                    "title": "Changed title",
+                    "url": "https://example.com/existing-news",
+                    "source": "Company website",
+                    "date": "2026-04-22",
+                },
+                {
+                    "title": "New title",
+                    "url": "https://example.com/new-news",
+                    "source": "Company website",
+                    "date": "2026-04-23",
+                },
+            ],
+        )
+
+        existing.refresh_from_db()
+        self.assertEqual(existing.title, "Original title")
+        self.assertEqual(existing.item_date.isoformat(), "2026-04-20")
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0].url, "https://example.com/new-news")
+
+    @patch("news.company_intelligence.refresh.summarize_insider_rows")
+    @patch("news.company_intelligence.refresh.summarize_report_rows")
+    @patch("news.company_intelligence.refresh.summarize_news_rows")
+    @patch("news.company_intelligence.refresh.fetch_pdmr_items", return_value=[])
+    @patch("news.company_intelligence.refresh.fetch_sec_filing_items", return_value={"reports": [], "updates": [], "insider": []})
+    @patch("news.company_intelligence.refresh.fetch_company_site_intelligence")
+    @patch("news.company_intelligence.refresh.persist_metric_snapshot")
+    @patch("news.company_intelligence.refresh.fetch_ticker_profile")
+    def test_refresh_creates_only_new_rows_and_summarizes_new_rows(
+        self,
+        fetch_profile_mock,
+        _persist_metric_snapshot_mock,
+        fetch_site_mock,
+        _fetch_sec_mock,
+        _fetch_pdmr_mock,
+        summarize_news_mock,
+        summarize_report_mock,
+        summarize_insider_mock,
+    ):
+        CompanyIntelligenceItem.objects.create(
+            company=self.company,
+            category=CompanyIntelligenceItem.CATEGORY_NEWS,
+            title="Existing news",
+            url="https://example.com/existing-news",
+            source="Company website",
+            item_date="2026-04-20",
+        )
+        fetch_profile_mock.return_value = {
+            "symbol": "EVO.ST",
+            "shortName": "Evolution AB",
+            "website": "https://example.com",
+            "currency": "SEK",
+            "business_summary": "Evolution develops casino games.",
+            "metrics": {},
+        }
+        fetch_site_mock.return_value = {
+            "reports": [
+                {
+                    "title": "New Q1 report",
+                    "url": "https://example.com/q1-report.pdf",
+                    "source": "Company website",
+                    "date": "2026-04-23",
+                }
+            ],
+            "updates": [
+                {
+                    "title": "Existing news changed",
+                    "url": "https://example.com/existing-news",
+                    "source": "Company website",
+                    "date": "2026-04-23",
+                },
+                {
+                    "title": "New company update",
+                    "url": "https://example.com/new-update",
+                    "source": "Company website",
+                    "date": "2026-04-23",
+                },
+            ],
+            "feeds": [],
+        }
+
+        payload = fetch_company_intelligence(self.company, force=True)
+
+        self.company.refresh_from_db()
+        self.assertTrue(self.company.last_intelligence_check_at)
+        self.assertEqual(
+            CompanyIntelligenceItem.objects.filter(company=self.company, category=CompanyIntelligenceItem.CATEGORY_NEWS).count(),
+            2,
+        )
+        self.assertEqual(
+            CompanyIntelligenceItem.objects.filter(company=self.company, category=CompanyIntelligenceItem.CATEGORY_REPORTS).count(),
+            1,
+        )
+        summarize_news_mock.assert_called_once()
+        summarize_report_mock.assert_called_once()
+        summarize_insider_mock.assert_called_once()
+        self.assertEqual(len(summarize_news_mock.call_args.args[0]), 1)
+        self.assertEqual(len(summarize_report_mock.call_args.args[0]), 1)
+        self.assertIn("official_updates", payload)
+
+    @patch("news.company_intelligence.refresh.fetch_ticker_profile")
+    def test_refresh_uses_db_when_recently_checked(self, fetch_profile_mock):
+        fetch_profile_mock.return_value = {
+            "symbol": "EVO.ST",
+            "shortName": "Evolution AB",
+            "website": "https://example.com",
+            "currency": "SEK",
+            "business_summary": "Stored profile.",
+            "metrics": {},
+        }
+        self.company.last_intelligence_check_at = timezone.now()
+        self.company.save(update_fields=["last_intelligence_check_at"])
+        CompanyIntelligenceItem.objects.create(
+            company=self.company,
+            category=CompanyIntelligenceItem.CATEGORY_NEWS,
+            title="Stored news",
+            url="https://example.com/stored-news",
+            source="Company website",
+            item_date="2026-04-20",
+        )
+
+        payload = fetch_company_intelligence(self.company)
+
+        fetch_profile_mock.assert_called_once()
+        args, kwargs = fetch_profile_mock.call_args
+        self.assertEqual(args[0], self.company)
+        self.assertFalse(kwargs.get("allow_network", True))
+        self.assertEqual(payload["official_updates"][0]["title"], "Stored news")
+
+
 class ReportSummaryIngestionTests(TestCase):
     def setUp(self):
         self.company = Company.objects.create(
@@ -299,15 +461,26 @@ class ReportSummaryIngestionTests(TestCase):
             "answer": """
             {
               "summary": "Revenue and margin improved while guidance was maintained.",
-              "reported_period": "Q1 2026",
+              "period": "Q1 2026",
+              "revenue": "Revenue increased 18 percent year over year.",
               "revenue_growth": "Revenue increased 18 percent year over year.",
+              "gross_margin": "",
+              "ebit": "",
               "ebit_margin": "EBIT margin improved to 32 percent.",
-              "guidance_change": "Guidance was maintained for the full year.",
-              "key_segment_highlights": ["Live casino demand remained strong."],
-              "risks_softness": ["No major softness was highlighted."],
-              "capital_return_debt_cash_comments": "Cash generation remained solid.",
+              "net_income": "",
+              "eps": "",
+              "cash": "Cash generation remained solid.",
+              "debt": "",
+              "free_cash_flow": "",
+              "guidance": "Guidance was maintained for the full year.",
+              "capex": "",
+              "order_backlog": "",
+              "customer_concentration": "",
               "management_tone": "constructive",
-              "why_it_matters_5_20d": ["Maintained guidance supports the near-term thesis."]
+              "red_flags": ["No major softness was highlighted."],
+              "why_it_matters_5_20d": ["Maintained guidance supports the near-term thesis."],
+              "why_it_matters_long_term": ["Sustained margin supports the long-term quality case."],
+              "special_situations": []
             }
             """,
             "model": "gpt-test",
@@ -317,8 +490,9 @@ class ReportSummaryIngestionTests(TestCase):
         row.refresh_from_db()
 
         self.assertEqual(updated, 1)
-        self.assertEqual(row.report_summary["reported_period"], "Q1 2026")
+        self.assertEqual(row.report_summary["period"], "Q1 2026")
         self.assertIn("Revenue and margin improved", row.report_summary["summary"])
+        self.assertEqual(row.report_summary_schema_version, CURRENT_REPORT_SUMMARY_SCHEMA_VERSION)
         self.assertTrue(row.report_summary_generated_at)
         self.assertTrue(row.report_excerpt)
 
@@ -341,16 +515,28 @@ class ReportSummaryIngestionTests(TestCase):
         build_report_summary_payload_mock.return_value = {
             "excerpt": "excerpt",
             "summary": {
+                "schema_version": CURRENT_REPORT_SUMMARY_SCHEMA_VERSION,
                 "summary": "summary",
-                "reported_period": "Q1 2026",
+                "period": "Q1 2026",
+                "revenue": "",
                 "revenue_growth": "",
+                "gross_margin": "",
+                "ebit": "",
                 "ebit_margin": "",
-                "guidance_change": "",
-                "key_segment_highlights": [],
-                "risks_softness": [],
-                "capital_return_debt_cash_comments": "",
+                "net_income": "",
+                "eps": "",
+                "cash": "",
+                "debt": "",
+                "free_cash_flow": "",
+                "guidance": "",
+                "capex": "",
+                "order_backlog": "",
+                "customer_concentration": "",
                 "management_tone": "neutral",
+                "red_flags": [],
                 "why_it_matters_5_20d": ["summary"],
+                "why_it_matters_long_term": [],
+                "special_situations": [],
             },
         }
 
@@ -361,3 +547,129 @@ class ReportSummaryIngestionTests(TestCase):
         self.assertEqual(updated, 1)
         self.assertTrue(newer.report_summary_generated_at)
         self.assertFalse(bool(older.report_summary_generated_at))
+
+    @patch("ai_chat.services.report_summary_ai.store.build_report_summary_payload")
+    def test_existing_report_summary_is_reused_even_if_row_updated_at_is_newer(self, build_report_summary_payload_mock):
+        row = self.company.intelligence_items.create(
+            category="reports",
+            title="Cached report",
+            url="https://example.com/cached-report",
+            source="Company website",
+            item_date="2026-04-22",
+            report_summary={"summary": "Already summarized."},
+            report_summary_schema_version=CURRENT_REPORT_SUMMARY_SCHEMA_VERSION,
+            report_summary_generated_at=timezone.now(),
+        )
+        self.company.intelligence_items.filter(pk=row.pk).update(
+            updated_at=row.report_summary_generated_at + timedelta(minutes=5),
+        )
+
+        updated = ensure_report_summaries(self.company)
+
+        self.assertEqual(updated, 0)
+        build_report_summary_payload_mock.assert_not_called()
+
+    @patch("ai_chat.services.report_summary_ai.store.build_report_summary_payload")
+    def test_old_report_summary_schema_version_is_regenerated(self, build_report_summary_payload_mock):
+        self.company.intelligence_items.create(
+            category="reports",
+            title="Old schema report",
+            url="https://example.com/old-schema-report",
+            source="Company website",
+            item_date="2026-04-22",
+            report_summary={"summary": "Old schema summary."},
+            report_summary_schema_version=0,
+            report_summary_generated_at=timezone.now(),
+        )
+        build_report_summary_payload_mock.return_value = {
+            "excerpt": "excerpt",
+            "summary": {
+                "schema_version": CURRENT_REPORT_SUMMARY_SCHEMA_VERSION,
+                "summary": "New schema summary.",
+                "period": "Q1 2026",
+                "revenue": "",
+                "revenue_growth": "",
+                "gross_margin": "",
+                "ebit": "",
+                "ebit_margin": "",
+                "net_income": "",
+                "eps": "",
+                "cash": "",
+                "debt": "",
+                "free_cash_flow": "",
+                "guidance": "",
+                "capex": "",
+                "order_backlog": "",
+                "customer_concentration": "",
+                "management_tone": "neutral",
+                "red_flags": [],
+                "why_it_matters_5_20d": ["New schema summary."],
+                "why_it_matters_long_term": [],
+                "special_situations": [],
+            },
+        }
+
+        updated = ensure_report_summaries(self.company)
+        row = self.company.intelligence_items.get(url="https://example.com/old-schema-report")
+
+        self.assertEqual(updated, 1)
+        self.assertEqual(row.report_summary["period"], "Q1 2026")
+        self.assertEqual(row.report_summary_schema_version, CURRENT_REPORT_SUMMARY_SCHEMA_VERSION)
+
+
+class IntelligenceItemSummaryTests(TestCase):
+    def setUp(self):
+        self.company = Company.objects.create(
+            ticker="EVO",
+            name="Evolution AB",
+            sector="Gaming",
+            market="Nasdaq Stockholm",
+            country="Sweden",
+        )
+
+    @patch("ai_chat.services.intelligence_item_ai.store.build_intelligence_item_summary_payload")
+    def test_missing_company_news_summary_fields_are_persisted(self, build_summary_mock):
+        row = self.company.intelligence_items.create(
+            category="news",
+            title="Evolution launches new live casino title",
+            url="https://example.com/evo-launch",
+            source="Company website",
+            item_date="2026-04-25",
+        )
+        build_summary_mock.return_value = {
+            "summary": "Evolution launched a new live casino title.",
+            "why_it_matters": "A product launch can support near-term revenue sentiment.",
+            "direction": "positive",
+            "horizon_relevance_5_20d": "medium",
+        }
+
+        updated = ensure_intelligence_item_summaries(self.company, categories=["news"], max_items=1)
+        row.refresh_from_db()
+
+        self.assertEqual(updated, 1)
+        self.assertEqual(row.ai_summary, "Evolution launched a new live casino title.")
+        self.assertEqual(row.ai_direction, "positive")
+        self.assertEqual(row.ai_horizon_relevance, "medium")
+        self.assertTrue(row.ai_summary_generated_at)
+
+    @patch("ai_chat.services.intelligence_item_ai.store.build_intelligence_item_summary_payload")
+    def test_existing_company_news_summary_fields_are_reused(self, build_summary_mock):
+        row = self.company.intelligence_items.create(
+            category="news",
+            title="Cached news",
+            url="https://example.com/cached-news",
+            source="Company website",
+            item_date="2026-04-25",
+            ai_summary="Already summarized.",
+            ai_why_it_matters="Already explained.",
+            ai_direction="neutral",
+            ai_horizon_relevance="low",
+            ai_summary_generated_at=timezone.now(),
+        )
+
+        updated = ensure_intelligence_item_summaries(self.company, categories=["news"], max_items=1)
+        row.refresh_from_db()
+
+        self.assertEqual(updated, 0)
+        self.assertEqual(row.ai_summary, "Already summarized.")
+        build_summary_mock.assert_not_called()

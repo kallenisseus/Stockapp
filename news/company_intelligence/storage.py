@@ -57,10 +57,16 @@ def serialize_intelligence_item(item):
         "date": item.item_date.isoformat() if item.item_date else None,
         "source": item.source,
         "form": item.form_label or None,
+        "summary": item.ai_summary or "",
+        "why_it_matters": item.ai_why_it_matters or "",
+        "direction": item.ai_direction or "",
+        "horizon_relevance_5_20d": item.ai_horizon_relevance or "",
+        "summary_generated_at": item.ai_summary_generated_at.isoformat() if item.ai_summary_generated_at else None,
     }
     if item.category == INTELLIGENCE_CATEGORY_REPORTS:
         payload["report_excerpt"] = item.report_excerpt or ""
         payload["report_summary"] = item.report_summary or {}
+        payload["report_summary_schema_version"] = item.report_summary_schema_version
     return payload
 
 
@@ -69,10 +75,39 @@ def _item_identity(item):
     return url if url else None
 
 
-def upsert_company_intelligence_items(company, category, items):
+def latest_saved_item_date(company, category):
+    normalized_category = normalize_intelligence_category(category)
+    if not normalized_category:
+        return None
+    return (
+        CompanyIntelligenceItem.objects.filter(
+            company=company,
+            category=normalized_category,
+            item_date__isnull=False,
+        )
+        .order_by("-item_date", "-id")
+        .values_list("item_date", flat=True)
+        .first()
+    )
+
+
+def latest_saved_item_dates(company):
+    return {
+        category: latest_saved_item_date(company, category)
+        for category in INTELLIGENCE_CATEGORIES
+    }
+
+
+def create_company_intelligence_items(company, category, items, *, min_item_date=None):
+    """Create only new intelligence rows and skip URLs already stored.
+
+    Existing rows are intentionally left untouched. Generated AI fields are
+    attached to the original row once and should not churn just because a source
+    still lists the same URL on a later refresh.
+    """
     normalized_category = normalize_intelligence_category(category)
     if not normalized_category or not items:
-        return 0
+        return []
 
     now = timezone.now()
     deduped_by_url = {}
@@ -83,28 +118,27 @@ def upsert_company_intelligence_items(company, category, items):
         deduped_by_url[url_key] = item
 
     if not deduped_by_url:
-        return 0
+        return []
 
-    existing_dates_by_url = {
-        row["url"]: row["item_date"]
-        for row in CompanyIntelligenceItem.objects.filter(
+    existing_urls = set(
+        CompanyIntelligenceItem.objects.filter(
             company=company,
             category=normalized_category,
             url__in=list(deduped_by_url.keys()),
-        ).values("url", "item_date")
-    }
+        ).values_list("url", flat=True)
+    )
 
     objects = []
     for url_key, item in deduped_by_url.items():
+        if url_key in existing_urls:
+            continue
         title = (item.get("title") or "").strip()
         if not title:
             continue
 
-        parsed_item_date = (
-            parse_item_date(item.get("date"))
-            or existing_dates_by_url.get(url_key)
-            or now.date()
-        )
+        parsed_item_date = parse_item_date(item.get("date")) or now.date()
+        if min_item_date is not None and parsed_item_date and parsed_item_date < min_item_date:
+            continue
 
         objects.append(
             CompanyIntelligenceItem(
@@ -121,16 +155,21 @@ def upsert_company_intelligence_items(company, category, items):
         )
 
     if not objects:
-        return 0
+        return []
 
     CompanyIntelligenceItem.objects.bulk_create(
         objects,
         batch_size=500,
-        update_conflicts=True,
-        update_fields=["title", "source", "form_label", "item_date", "last_seen_at"],
-        unique_fields=["company", "category", "url"],
+        ignore_conflicts=True,
     )
-    return len(objects)
+    created_urls = [row.url for row in objects]
+    return list(
+        CompanyIntelligenceItem.objects.filter(
+            company=company,
+            category=normalized_category,
+            url__in=created_urls,
+        ).order_by("-item_date", "-id")
+    )
 
 
 def _encode_cursor(item):

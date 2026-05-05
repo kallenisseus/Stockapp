@@ -144,9 +144,36 @@
         const thesis = (prediction.new_prediction_thesis && typeof prediction.new_prediction_thesis === "object")
             ? prediction.new_prediction_thesis
             : {};
+        const comparison = (prediction.cross_stock_comparison && typeof prediction.cross_stock_comparison === "object")
+            ? prediction.cross_stock_comparison
+            : {};
         const stockUpdates = Array.isArray(prediction.per_stock_thesis_updates)
             ? prediction.per_stock_thesis_updates
             : [];
+        const comparisonRows = Array.isArray(comparison.ranking) ? comparison.ranking : [];
+        const comparisonHtml = (
+            comparison.best_risk_reward
+            || comparison.strongest_fundamentals
+            || comparison.most_speculative
+            || comparison.most_overvalued
+            || comparison.most_near_term_catalyst
+            || comparisonRows.length
+        ) ? `
+            <section class="home-prediction-primary">
+                <h5 class="home-prediction-subheading">Stock comparison</h5>
+                ${comparison.best_risk_reward ? `<p class="home-prediction-paragraph"><strong>Best risk/reward:</strong> ${escapeHtml(comparison.best_risk_reward)}</p>` : ""}
+                ${comparison.strongest_fundamentals ? `<p class="home-prediction-paragraph"><strong>Strongest fundamentals:</strong> ${escapeHtml(comparison.strongest_fundamentals)}</p>` : ""}
+                ${comparison.most_speculative ? `<p class="home-prediction-paragraph"><strong>Most speculative:</strong> ${escapeHtml(comparison.most_speculative)}</p>` : ""}
+                ${comparison.most_overvalued ? `<p class="home-prediction-paragraph"><strong>Most overvalued:</strong> ${escapeHtml(comparison.most_overvalued)}</p>` : ""}
+                ${comparison.most_near_term_catalyst ? `<p class="home-prediction-paragraph"><strong>Near-term catalyst:</strong> ${escapeHtml(comparison.most_near_term_catalyst)}</p>` : ""}
+                ${comparisonRows.length ? `<ul class="home-prediction-factor-list">${comparisonRows.map((row) => {
+                    const rank = escapeHtml(row?.rank || "");
+                    const ticker = escapeHtml(row?.ticker || "");
+                    const reason = escapeHtml(row?.reason || "");
+                    return `<li><strong>${rank}. ${ticker}</strong> ${reason}</li>`;
+                }).join("")}</ul>` : ""}
+            </section>
+        ` : "";
         const stockUpdateHtml = stockUpdates.length
             ? `<ul class="home-prediction-factor-list">${stockUpdates.map((row) => {
                 const ticker = escapeHtml(row?.ticker || "");
@@ -172,6 +199,7 @@
                 <h5 class="home-prediction-subheading">Key evidence</h5>
                 ${renderPredictionFactors(recommendation.key_evidence)}
             </section>
+            ${comparisonHtml}
             <section class="home-prediction-risk">
                 <h5 class="home-prediction-subheading">Risk and review trigger</h5>
                 <p class="home-prediction-paragraph"><strong>Main risk:</strong> ${escapeHtml(recommendation.main_risk || "")}</p>
