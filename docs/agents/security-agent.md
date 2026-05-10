@@ -25,9 +25,11 @@ This agent is responsible for:
 
 ## Primary Read Scope
 
+- `AGENTS.md`
 - `stockapp/settings.py`
 - `stockapp/urls.py`
-- `news/utils.py`
+- `news/company_intelligence/`
+- `news/global_intelligence/`
 - `news/views.py`
 - `stocks/views.py`
 - `search/views.py`
@@ -58,6 +60,13 @@ When this agent finishes a task, it should provide:
 - Keep fixes minimal and auditable
 - Never weaken auth or CSRF protections for convenience
 - Treat third-party HTTP responses and scraped content as untrusted input
+- Never log secrets, API keys, tokens, or raw sensitive request payloads
+
+## Verification
+
+- Run `.venv\Scripts\python.exe manage.py check`
+- Run targeted tests around changed auth, view, or request validation behavior
+- For security reviews, report findings first with file references and severity
 
 ## When Not To Use
 

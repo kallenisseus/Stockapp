@@ -1,5 +1,7 @@
 """Prompt and schema for bull/base/bear stock scenario memory."""
 
+from ai_chat.services.ai_common.prompts import load_markdown_prompt
+
 CASE_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -39,10 +41,7 @@ def response_format(schema_name, schema):
 
 def scenario_system_prompt():
     """System prompt for scenario memory generation."""
-    return (
-        "You generate reusable bull/base/bear stock scenario memory for a paper-portfolio product. "
-        "Use only provided context, keep it concise, and return strict JSON only."
-    )
+    return load_markdown_prompt(__file__, "prompt_text", "system.md")
 
 
 def build_scenario_prompt(context):
@@ -50,9 +49,6 @@ def build_scenario_prompt(context):
     import json
 
     return (
-        "Create bull/base/bear scenarios for this stock.\n"
-        "The output is saved as reusable memory, so focus on durable thesis variables, not today's trade.\n"
-        "Each case should explain what must go right/wrong and how valuation could be viewed.\n"
-        "Use concrete evidence from reports/news/overview when available.\n\n"
+        f"{load_markdown_prompt(__file__, 'prompt_text', 'scenario_task.md')}\n\n"
         f"Context JSON:\n{json.dumps(context, ensure_ascii=False)}"
     )

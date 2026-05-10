@@ -26,12 +26,16 @@ This agent is responsible for:
 
 ## Primary Read Scope
 
+- `AGENTS.md`
 - `search/models.py`
 - `search/views.py`
 - `search/management/commands/import_companies.py`
 - `stocks/views.py`
+- `stocks/market_data/`
+- `stocks/services/`
 - `news/views.py`
-- `news/utils.py`
+- `news/company_intelligence/`
+- `news/global_intelligence/`
 - `stockapp/context_processors.py`
 - `stockapp/urls.py`
 
@@ -60,6 +64,14 @@ When this agent finishes a task, it should provide:
 - Preserve stable response shapes unless the task explicitly changes them
 - Normalize symbols, dates, and timezones consistently
 - Prefer small, testable backend changes over broad rewrites
+- Store fetched rows idempotently and avoid duplicate URLs where possible
+
+## Verification
+
+- Run `.venv\Scripts\python.exe manage.py check`
+- Run targeted tests for `news`, `stocks`, `search`, or `users`
+- Run `makemigrations --check --dry-run` after model or field changes
+- For fetch logic, test fresh rows, duplicate rows, and missing external data
 
 ## When Not To Use
 

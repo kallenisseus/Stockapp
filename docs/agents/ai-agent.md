@@ -7,37 +7,38 @@ facts or breaking the surrounding product flow.
 
 This agent is responsible for:
 
-- company and stock-focused chat behavior
-- prompt and response quality
-- grounded answers based on app data or explicit sources
-- AI feature integration into existing pages
-- latency, fallback, and cost tradeoffs
-- storing or shaping AI conversation state when needed
+- stock, home, prediction, overview, report-summary, scenario, and item-summary AI
+- markdown prompt behavior under `ai_chat/services/*/prompt_text/`
+- structured response schemas and grounded model outputs
+- AI memory stored in `ai_chat` and generated fields on intelligence rows
+- latency, retry, freshness, and failure behavior around model calls
+- clear separation between LLM reasoning and backend enforcement
 
 ## Best Fit Tasks
 
-- Turn the placeholder AI chat area into a working feature
-- Add company-aware summaries or Q&A behavior
-- Connect AI responses to company, market, or news context
-- Improve prompt instructions, safety boundaries, or failure handling
-- Add minimal persistence for chat sessions or messages
+- Improve prediction context, prompts, schemas, or response rendering
+- Improve stock overview, report summary, scenario, or item-summary memory
 - Review whether AI output is grounded enough for the stock domain
+- Add or adjust AI persistence while preserving response shapes
+- Reduce repeated AI calls by reusing stored summaries and memory
+- Integrate LangGraph or similar workflow structure when explicitly requested
 
 ## Primary Read Scope
 
-- `ai_chat/views.py`
+- `AGENTS.md`
+- `ai_chat/README_AI.md`
 - `ai_chat/models.py`
-- `ai_chat/urls.py`
-- `stocks/templates/stocks/stock_detail.html`
-- `search/models.py`
-- `news/views.py`
-- `news/utils.py`
+- `ai_chat/services/`
+- `news/company_intelligence/`
+- `news/models.py`
+- `stocks/services/ai_context.py`
 
 ## Default Write Scope
 
 - `ai_chat/`
-- `stocks/templates/stocks/stock_detail.html` when the AI panel changes
-- `stocks/views.py` or `news/views.py` only when AI needs page data support
+- `news/company_intelligence/` when generated AI summaries or report extraction change
+- `stocks/services/ai_context.py` only when AI context requires it
+- UI templates/static only when an AI payload change needs visible support
 - AI-related docs when behavior changes should be documented
 
 ## Output Expectations
@@ -53,10 +54,19 @@ When this agent finishes a task, it should provide:
 ## Guardrails
 
 - Keep answers grounded in company, stock, or news context available to the app
-- Do not invent prices, events, or recommendations
-- Prefer clear fallbacks when model calls fail
+- Do not invent prices, events, report numbers, or recommendations
+- Keep exact JSON schemas and response formats in Python, not markdown
+- Keep dynamic ticker/report/context data out of markdown prompts
+- If model calls fail, return or log clear failure instead of hidden fake analysis
 - Avoid hardcoding secrets or provider-specific setup into templates
 - Keep scope on AI behavior, not general backend cleanup
+
+## Verification
+
+- Run `.venv\Scripts\python.exe manage.py check`
+- Run `.venv\Scripts\python.exe manage.py test ai_chat`
+- Add `news` or `stocks` tests when generated intelligence or stock context changes
+- For prompt-only changes, verify imports and prompt loading through targeted tests
 
 ## When Not To Use
 
@@ -70,9 +80,8 @@ Do not use this agent as the main owner for:
 ## Example Prompt
 
 ```text
-Implement the first real AI chat flow for this project.
-Start with ai_chat/views.py and the AI panel in stocks/templates/stocks/stock_detail.html.
-Keep responses grounded to the selected company and current page context.
-Use the smallest safe implementation, report changed files, and note any model
-or secret configuration still needed.
+Improve Prediction AI context quality.
+Start with ai_chat/README_AI.md, ai_chat/services/prediction_ai/, and the
+relevant prompt_text files. Keep response shapes stable, keep backend enforcement
+separate from LLM reasoning, and verify with manage.py check plus ai_chat tests.
 ```

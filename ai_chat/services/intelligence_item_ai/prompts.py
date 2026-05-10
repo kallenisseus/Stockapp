@@ -1,5 +1,7 @@
 """Prompt and schema contract for one stored company intelligence item."""
 
+from ai_chat.services.ai_common.prompts import load_markdown_prompt
+
 ITEM_SUMMARY_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -32,7 +34,7 @@ def response_format(schema_name, schema):
 
 def item_summary_system_prompt():
     """System prompt for compact intelligence-item extraction."""
-    return "You summarize one stored company intelligence item for a stock-analysis backend. Return strict JSON only."
+    return load_markdown_prompt(__file__, "prompt_text", "system.md")
 
 
 def build_item_summary_prompt(row):
@@ -54,12 +56,7 @@ def build_item_summary_prompt(row):
         ]
 
     return (
-        "Create reusable structured fields for this stored company intelligence item.\n"
-        "Use only the item metadata and stored report summary below.\n"
-        "summary: one compact factual sentence.\n"
-        "why_it_matters: one sentence focused on the next 5-20 trading days.\n"
-        "direction: one of positive, negative, mixed, neutral, uncertain.\n"
-        "horizon_relevance_5_20d: one of high, medium, low, uncertain.\n\n"
+        f"{load_markdown_prompt(__file__, 'prompt_text', 'item_summary_task.md')}\n\n"
         f"Company: {row.company.name} ({row.company.ticker})\n"
         f"Category: {row.category}\n"
         f"Title: {row.title}\n"

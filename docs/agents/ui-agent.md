@@ -25,6 +25,7 @@ This agent is responsible for:
 
 ## Primary Read Scope
 
+- `AGENTS.md`
 - `templates/global/base.html`
 - `templates/global/navigation.html`
 - `static/global/css/main.css`
@@ -58,6 +59,14 @@ When this agent finishes a task, it should provide:
 - Keep interactions predictable and lightweight
 - Avoid introducing frontend dependencies without a strong reason
 - Do not shift business logic into templates
+- Keep JSON contracts with Django views stable unless the task changes them
+
+## Verification
+
+- Run `.venv\Scripts\python.exe manage.py check`
+- Run targeted tests for views touched by the UI change
+- Manually inspect affected pages on desktop and mobile when layout changes
+- Check browser console behavior for changed JavaScript
 
 ## When Not To Use
 

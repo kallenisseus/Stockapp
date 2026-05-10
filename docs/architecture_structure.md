@@ -1,105 +1,140 @@
 # Project Structure Guide
 
-This project uses a pragmatic feature-first layout.
+Last updated: 2026-05-10
 
-## Why
-- Keep related logic close together.
-- Reduce large mixed-responsibility files.
-- Make imports and file names predictable.
-- Keep behavior stable while improving navigation speed.
+This project uses a Django feature-first layout. Keep product concepts visible
+in folder names and keep orchestration readable before adding abstraction.
 
-## Current Hotspots We Addressed
-- `stocks/templates/stocks/stock_detail.html` had a large inline CSS + JS block.
-- `users/templates/users/profile.html` had mixed profile + portfolio concerns.
-- `stocks/history.py` mixed price + metric storage logic in one file.
-- `stocks/views.py` mixed HTTP concerns and chart-data orchestration.
-- `news/services.py` was a large multi-concern module.
+## Top-Level Layout
 
-## Target Layout Pattern
+- `stockapp/`: Django settings, root URLs, shared configuration.
+- `home/`: home page view/template.
+- `users/`: profile, watchlist, paper portfolio, portfolio endpoints.
+- `search/`: company model, search, company metadata.
+- `stocks/`: stock detail pages, market data, charting, stock AI context.
+- `news/`: global/company intelligence, news views, stored intelligence rows.
+- `ai_chat/`: AI models, services, prompts, prediction/home/stock endpoints.
+- `templates/`: shared templates.
+- `static/`: shared and page-specific CSS/JS.
+- `docs/`: architecture, status, dataflow, and agent notes.
 
-### Stocks
-- `stocks/views.py`
-  - HTTP and response concerns only.
+## AI Service Layout
+
+Active AI services live under `ai_chat/services/`:
+
+- `ai_common/`
+  - Shared OpenAI client, text helpers, schema helpers, markdown prompt loader.
+- `stock_ai/`
+  - Stock-page Q&A.
+- `home_ai/`
+  - General homepage/watchlist chat.
+- `prediction_ai/`
+  - Portfolio next-action prediction.
+  - Main flow: context -> LLM -> enforce -> store -> render.
+- `prediction_ai/inputs/`
+  - Numbers, company news, reports, insider trades, global news, overview memory.
+- `stock_overview_ai/`
+  - Shared static company overview and rolling thesis memory.
+- `report_summary_ai/`
+  - Structured report/prospectus extraction.
+- `stock_scenario_ai/`
+  - Bull/base/bear scenario memory.
+- `intelligence_item_ai/`
+  - Reusable summary/why/direction/relevance fields on intelligence rows.
+
+Prompt behavior lives in `prompt_text/*.md`. Exact response schemas and context
+injection stay in Python.
+
+## Prediction AI Runtime
+
+Prediction should stay readable in this order:
+
+```text
+build context
+call LLM
+enforce hard rules
+store memory
+render response
+```
+
+Important boundaries:
+
+- `prediction_ai/context.py`: combines portfolio, stock packets, memory, and
+  fresh evidence.
+- `prediction_ai/llm.py`: prompt call, response schema, JSON parsing.
+- `prediction_ai/enforce.py`: hard constraints only.
+- `prediction_ai/store.py`: user stock memory updates.
+- `prediction_ai/render.py`: frontend/chat payload.
+
+Candidate next step: add LangGraph orchestration around these same modules,
+without moving the real business logic into graph nodes.
+
+## Company Intelligence Layout
+
+Company intelligence lives under `news/company_intelligence/`:
+
+- `refresh.py`: main orchestration.
+- `storage.py`: DB helpers and duplicate handling.
+- `stock_news.py`: company news extraction.
+- `reports.py`: reports/filing extraction.
+- `insider_trades.py`: insider item shaping and direct summary fields.
+- `news_ai.py`: news/item summary generation.
+- `report_ai.py`: report extraction and summary generation.
+- `company_profile.py`: profile and metrics.
+- `regulatory_sources.py`: SEC and FI integrations.
+- `common.py`: shared helpers.
+
+## Stock/Data Layout
+
 - `stocks/services/`
-  - orchestration flows and use-cases.
-  - examples: `stock_detail_page.py`, `ai_context.py`.
+  - `stock_detail_page.py`, `ai_context.py`, and stock-page orchestration.
 - `stocks/market_data/`
-  - quote/symbol handling and provider-level concerns.
+  - Quote/symbol provider concerns.
 - `stocks/charting/`
-  - chart tick/label placement and chart-specific shaping helpers.
+  - Chart payload helpers.
 - `stocks/history_store/`
-  - persisted price/metric history logic split by concern:
-  - `price_history.py`
-  - `metric_history.py`
-- `stocks/models.py::StockAISummary`
-  - compact DB-backed AI summary cache per company/currency.
+  - Stored price and metric snapshots.
 - `stocks/history.py`
-  - compatibility facade; keep thin.
+  - Compatibility facade; keep thin.
 
-### Users / Paper Portfolio
-- `users/models.py`
-  - `PaperPortfolio`, `PaperPosition`, `PaperTransaction`.
-- `users/portfolio.py`
-  - virtual budget orchestration and paper transaction execution.
-  - atomic buy/sell, valuation calculations, cursor pagination, chart marker payloads.
-- `users/portfolio_views.py`
-  - portfolio JSON API endpoints for summary/holdings/transactions/budget/trade writes.
+## Frontend Layout
 
-### AI Assistant
-- `ai_chat/services/assistant.py`
-  - response orchestration for stock-specific and homepage assistants.
-  - metric explanations, document summaries, and simulated outlook formatting.
-- `stocks/services/ai_context.py`
-  - compact retrieval/context builders and summary refresh pipeline.
-
-### News / Company Intelligence
-- `news/company_intelligence/company_intelligence.py`
-  - orchestration of company intelligence payload.
-- `news/company_intelligence/company_profile.py`
-  - profile fetch + metric formatting.
-- `news/company_intelligence/company_site_scraper.py`
-  - company website/feed crawling and extraction.
-- `news/company_intelligence/regulatory_sources.py`
-  - SEC + FI PDMR integrations.
-- `news/company_intelligence/common.py`
-  - shared text/date/domain matching and sorting helpers.
-- `news/services.py`
-  - compatibility facade; keep thin.
-
-### Frontend Assets
+- `static/global/css/main.css`
+- `static/global/js/app.js`
+- `static/home/css/pages/home.css`
+- `static/home/js/pages/home_ai.js`
 - `static/stocks/css/pages/stock_detail.css`
 - `static/stocks/js/pages/stock_detail.js`
 - `static/stocks/js/pages/stock_detail_portfolio_ai.js`
-- `static/home/css/pages/home.css`
-- `static/home/js/pages/home_ai.js`
 - `static/users/css/pages/profile.css`
 - `static/users/js/pages/profile_watchlist.js`
 
 Template rule:
-- Avoid inline `<style>` blocks.
-- Move page-specific styles to `static/<app>/css/pages/...`.
-- Move large page scripts to `static/<app>/js/pages/...`.
 
-## Naming Rules
-- Prefer explicit names:
-  - `company_intelligence.py`
-  - `company_site_scraper.py`
-  - `stock_detail_page.py`
-  - `ai_context.py`
-  - `portfolio.py`
-  - `portfolio_views.py`
-  - `price_history.py`
-  - `metric_history.py`
-- Avoid generic grab-bag names for feature logic.
+- Avoid large inline `<style>` or `<script>` blocks.
+- Keep page styles in `static/<app>/css/pages/`.
+- Keep page scripts in `static/<app>/js/pages/`.
+- Browser JS should call Django JSON endpoints; it should not own business logic.
 
-## Import Rules
-- Prefer imports from the feature package that owns the behavior.
-- Keep compatibility facades (`news/services.py`, `stocks/history.py`) thin.
-- New code should avoid adding logic back into compatibility modules.
+## Compatibility Rule
 
-## Refactor Rule of Thumb
-When a module grows beyond one concern:
-1. Extract orchestration to `services/` (or feature root orchestrator).
-2. Extract provider-facing code to integration-style modules (`market_data`, `regulatory_sources`).
-3. Extract parsing/normalization helpers to dedicated modules.
-4. Keep behavior unchanged unless a change is required for correctness.
+Compatibility facades are allowed only when existing imports need them. They
+should stay thin and should not become the real implementation again.
+
+Current examples:
+
+- `ai_chat/services/assistant.py`
+- `ai_chat/services/openai_client.py`
+- `ai_chat/services/stock_memory.py`
+- `stocks/history.py`
+
+## Documentation Rule
+
+When structure changes, update the related docs in the same work:
+
+- `AGENTS.md` for repo workflow rules.
+- `ai_chat/README_AI.md` for AI architecture.
+- `docs/implementation_status.md` for high-level progress.
+- `docs/company-intelligence.md` for intelligence fetching/storage.
+- `docs/ai_dataflow_visuals.md` for diagrams.
+- `docs/architecture_structure.md` for folder ownership.

@@ -1,43 +1,23 @@
 # Agent Guide
 
-This folder defines reusable specialist briefs for this repository.
+Start with the repo-level `AGENTS.md`. It contains the shared layout, commands,
+conventions, constraints, and verification rules for this Django stock app.
 
-They are not plugins and they are not permanent background workers. They are
-project-specific role descriptions we can use when we want to delegate a task
-to a focused Codex sub-agent.
-
-## Why These Agents Exist
-
-This Django stock app naturally splits into four work areas:
-
-- `AI`
-  - `ai_chat/`, company Q&A, summaries, grounded answers, model integration.
-- `UI`
-  - shared templates, app templates, CSS, JS, layout, chart and search UX.
-- `API/Data`
-  - company import, search/query behavior, market data, caching, scraping,
-    JSON responses, backend integrations.
-- `Security`
-  - auth boundaries, settings, secret handling, validation, external request
-    safety, review.
-
-Using these roles keeps tasks tighter, lowers context switching, and makes it
-easier to review changes.
+This folder contains optional specialist briefs for narrower work. They are not
+plugins and they are not permanent workers. Use them when a task clearly belongs
+to one area and needs a more focused reading scope.
 
 ## Agent List
 
 - `ai-agent.md`
-  - Focused on AI product behavior, prompt quality, grounded responses, and
-    model integration.
+  - AI product behavior, prompts, grounded responses, memory, and model calls.
 - `ui-agent.md`
-  - Focused on templates, styling, navigation, responsiveness, and browser
-    behavior.
+  - Templates, styling, navigation, responsive layout, and browser behavior.
 - `api-data-agent.md`
-  - Focused on backend data flow, market/news integrations, search, caching,
-    and import pipelines.
+  - Backend data flow, market/news integrations, search, caching, and imports.
 - `security-agent.md`
-  - Focused on review and hardening across settings, auth, requests, validation,
-    and third-party integrations.
+  - Review and hardening across settings, auth, requests, validation, and
+    third-party integrations.
 
 ## Recommended Usage
 
@@ -52,14 +32,15 @@ Use these as specialist roles when the task is clearly scoped.
 - Use the `Security agent` when you want a review, risk analysis, or a focused
   hardening pass.
 
-## Good Delegation Pattern
+## Good Task Brief
 
-Give the agent:
+Give a specialist brief:
 
 - one clear objective
 - file ownership or likely file scope
 - expected output
 - constraints
+- verification requirement
 
 Example:
 
@@ -78,6 +59,7 @@ write scopes:
 
 - `AI agent`
   - `ai_chat/`
+  - `news/company_intelligence/` when AI summaries or report extraction change
   - `stocks/templates/stocks/stock_detail.html` when the AI panel changes
   - supporting docs for AI behavior
 - `UI agent`
@@ -97,13 +79,11 @@ write scopes:
 
 ## Important Rule
 
-The `Security agent` should usually act as a reviewer first, not a broad code
-editor. That keeps risk work careful and easier to verify.
+Specialist briefs do not override `AGENTS.md`. The `Security agent` should
+usually act as a reviewer first, not a broad code editor.
 
-## Notes
+## Maintenance
 
-- These briefs are intentionally repo-specific.
-- The AI surface is still light right now, so the `AI agent` is mainly for
-  implementing or improving the next layer of chat and summary features.
-- If the app structure changes, update these files so the agent roles stay
-  accurate.
+- Keep these briefs repo-specific and short.
+- Update them when app ownership or runtime paths change.
+- Do not duplicate long command lists here; keep shared commands in `AGENTS.md`.
